@@ -31,6 +31,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Configure Electron sandbox on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo chown root node_modules/electron/dist/chrome-sandbox
+          sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+
       - name: Install Playwright browser and Linux system dependencies
         if: runner.os == 'Linux'
         run: npx playwright install --with-deps chromium
@@ -57,6 +63,12 @@ jobs:
 
       - name: Build unpacked desktop application
         run: npm run build
+
+      - name: Configure packaged Electron sandbox on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo chown root release/linux-unpacked/chrome-sandbox
+          sudo chmod 4755 release/linux-unpacked/chrome-sandbox
 
       - name: Smoke unpacked desktop application on Linux
         if: runner.os == 'Linux'
