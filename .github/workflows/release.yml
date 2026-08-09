@@ -1,0 +1,44 @@
+name: Release foundations
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build tagged artifact (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Use Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build unpacked desktop application
+        run: npm run build
+
+      - name: Upload tagged artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kata-choregraphie-sl-${{ matrix.os }}
+          path: release/**
+          if-no-files-found: error

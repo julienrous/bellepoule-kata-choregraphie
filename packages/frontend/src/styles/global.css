@@ -1,0 +1,135 @@
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  margin: 0;
+}
+
+body {
+  min-width: 360px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+
+.foundation-shell {
+  display: grid;
+  min-height: 100dvh;
+  grid-template-rows: auto 1fr auto;
+  padding: var(--space-7) var(--space-6) var(--space-5);
+}
+
+.foundation-header,
+.foundation-card,
+.foundation-shell footer {
+  width: min(100%, 880px);
+  margin-inline: auto;
+}
+
+.foundation-header {
+  padding-block: var(--space-5) var(--space-7);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.foundation-product,
+.foundation-kicker {
+  margin: 0 0 var(--space-3);
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  line-height: 1.45;
+  text-transform: uppercase;
+}
+
+.foundation-header h1 {
+  margin: 0;
+  font-size: clamp(var(--display-sm), 6vw, var(--display-lg));
+  font-weight: 300;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+}
+
+.foundation-surface {
+  margin: var(--space-3) 0 0;
+  color: var(--ink-2);
+  font-size: var(--text-xl);
+  line-height: 1.3;
+}
+
+.foundation-card {
+  align-self: center;
+  padding: var(--space-7);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-surface);
+  background: var(--porcelain);
+  box-shadow: var(--shadow-1);
+}
+
+.foundation-card h2 {
+  margin: 0 0 var(--space-4);
+  font-size: var(--display-sm);
+  font-weight: 300;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+.foundation-card > p:not(.foundation-kicker) {
+  max-width: 64ch;
+  margin: 0;
+  color: var(--ink-2);
+}
+
+.foundation-status {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: var(--space-7) 0 0;
+  border-top: 1px solid var(--hairline);
+}
+
+.foundation-status div {
+  padding: var(--space-5) var(--space-4) 0 0;
+}
+
+.foundation-status dt {
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.foundation-status dd {
+  margin: var(--space-2) 0 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.foundation-shell footer {
+  padding-top: var(--space-5);
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+}
+
+@media (max-width: 640px) {
+  .foundation-shell {
+    padding: var(--space-5) var(--space-4);
+  }
+
+  .foundation-card {
+    padding: var(--space-5);
+  }
+
+  .foundation-status {
+    grid-template-columns: 1fr;
+  }
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

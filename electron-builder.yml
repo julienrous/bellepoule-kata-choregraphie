@@ -1,0 +1,18 @@
+appId: fr.ffe.asl.kata-choregraphie-sl
+productName: Kata-Choregraphie-SL
+asar: true
+npmRebuild: false
+nodeGypRebuild: false
+directories:
+  output: release
+files:
+  - packages/desktop/dist/**/*
+  - packages/frontend/dist/**/*
+  - package.json
+extraMetadata:
+  main: packages/desktop/dist/main.js
+win:
+  artifactName: ${productName}-${version}-${arch}.${ext}
+linux:
+  artifactName: ${productName}-${version}-${arch}.${ext}
+  category: Utility
