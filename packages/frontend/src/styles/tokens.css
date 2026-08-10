@@ -1,0 +1,90 @@
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 300;
+  font-display: swap;
+  src: url("../assets/fonts/inter/InterVariable.woff2")
+    format("woff2-variations");
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../assets/fonts/inter/InterVariable.woff2")
+    format("woff2-variations");
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("../assets/fonts/inter/InterVariable.woff2")
+    format("woff2-variations");
+}
+
+:root {
+  --paper: #f6f4ef;
+  --porcelain: #ffffff;
+  --paper-sunken: #efebe3;
+  --ink: #21262b;
+  --ink-2: #565e66;
+  --ink-3: #98a0a8;
+  --hairline: #e2ddd3;
+  --accent: #14555e;
+  --card-yellow-tint: #fbefc9;
+  --card-yellow-deep: #6d5200;
+  --card-red-tint: #f9e4e0;
+  --card-red-deep: #a02b1e;
+  --card-black: #191c1f;
+  --card-green-tint: #e1f0e5;
+  --card-green-deep: #1f6b3b;
+  --status-ok: #1f6b3b;
+  --status-lost: #a02b1e;
+  --status-wait-tint: #f8ecd2;
+  --status-wait-deep: #8a5a00;
+  --run1-bg: #eaf1f6;
+  --run1-deep: #33586e;
+  --run2-bg: #f5eedf;
+  --run2-deep: #7a5a22;
+  --text-xs: 13px;
+  --text-sm: 15px;
+  --text-md: 17px;
+  --text-lg: 20px;
+  --text-xl: 24px;
+  --display-sm: 32px;
+  --display-md: 44px;
+  --display-lg: 64px;
+  --display-xl: 144px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+  --space-9: 96px;
+  --radius-control: 6px;
+  --radius-surface: 12px;
+  --radius-pill: 999px;
+  --shadow-1: 0 1px 2px rgba(33, 38, 43, 0.05);
+  --shadow-2: 0 6px 24px rgba(33, 38, 43, 0.07);
+  --z-base: 0;
+  --z-sticky: 100;
+  --z-dropdown: 200;
+  --z-modal: 300;
+  --z-critical: 500;
+  color: var(--ink);
+  background: var(--paper);
+  font-family:
+    "Inter",
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+  font-synthesis: none;
+  font-weight: 400;
+}

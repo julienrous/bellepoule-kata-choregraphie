@@ -1,0 +1,13 @@
+node_modules
+dist
+release
+test-results
+playwright-report
+blob-report
+package-lock.json
+agent.md
+SPEC-RULES.md
+PROTOCOL.md
+DESIGN.md
+TESTPLAN.md
+build/installer.nsh

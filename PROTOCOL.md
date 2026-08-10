@@ -12,8 +12,8 @@ Conventions de ce document :
   et d'endpoints sont **fermées** : rien ne s'y ajoute sans modifier ce document.
 - Les scénarios PS-1 à PS-8 (§9) sont les **tests de contrat** de la Phase 2 : ils se
   rejouent tels quels par des clients Node simulés (TESTPLAN.md, gate G2).
-- Toute valeur non confirmée publiquement par la FFE est marquée
-  `[À CONFIRMER FFE — défaut retenu : …]` et devient un paramètre de profil de règlement.
+- Toute valeur de saison non publiée est marquée
+  `[PARAMÈTRE MODIFIABLE — valeur initiale : …]` et appartient au créateur du règlement.
 
 ---
 
@@ -234,20 +234,40 @@ règles :
 - `judgeSlotId` → `judgeSlot` numérique : `'judge-2'` → `2`.
 - `Scoresheet.deductions` (liste plate) + `missedPasses` → structure imbriquée par
   cellule/passe de `KataJudgeSheet.run1` (`cells[].passes[].deductions`).
+- Les indices réseau sont **0-based**, ceux du moteur **1-based** : l'adaptateur ajoute
+  exactement `1` à chaque `Deduction.passIndex`, `missedPasses[].passIndex`,
+  `phraseScores[].phraseIndex`, `missedPhrases[]` et `ChoreoPhrase.index` lorsqu'il produit
+  les passes, scores/phrases manquées et `DeclaredPhrase.phraseIndex` du moteur. La conversion
+  inverse retire exactement `1` si une donnée moteur doit être réémise sur le protocole.
 - Connexions : état `{ cellId, value: number | 'not-evaluated' }` → moteur
-  `{ afterCellId: cellId, value: number | null }` (`'not-evaluated'` → `null`).
+  `{ afterCellId: cellId, value: number | null }` (`'not-evaluated'` → `null`). L'adaptateur
+  valide l'ancre contre le `cellOrder` du compétiteur : toute cellule sauf la dernière dans
+  cet ordre peut être une ancre ; le moteur n'infère jamais cette position depuis l'ordre
+  canonique du profil.
 - `Vote` (bulletins `for`/`against`/`abstain`) → `PenaltyEvent.vote { yes, no }` :
   `yes = count(for)` ; `no = |electorate| − count(for)` (abstentions ET non-votants
-  comptés dans `no`).
+  comptés dans `no`) ; `PenaltyEvent.eligibleVoterCount = |Vote.electorate|` conserve
+  explicitement le snapshot de l'électorat.
 - `EntityStatus 'active'` → `CompetitorStatus 'ranked'` (les autres statuts se
   correspondent un à un).
 - Ids de rôles d'équipe : **unifiés** sur ceux du profil — `'extra' | 'stageAssistant'`
   (`TeamMemberRole`, §3.2).
 - `PenaltyEvent.validatedByPresident ≡ PenaltyEntry.status === 'validated'` (§6.2).
+- Résolution de `defId` : une `PenaltyEntry kind:'card'` conserve son `reasonCode` de
+  **CardDef** (par exemple `overDurationCard`) comme `PenaltyEvent.defId`, même si l'effet de
+  cette carte référence une `FormulaPenaltyDef`; le moteur déréférence alors la formule mais
+  applique la règle de vote de la famille `cards`. Une entrée `kind:'fixed-penalty'` utilise
+  son `penaltyId`. Le protocole v1 ne crée aucune occurrence directe de
+  `FormulaPenaltyDef` ; cette voie reste une API générique du moteur pour un futur modèle
+  d'état explicite.
 - Montant d'une pénalité-formule : `count` (snapshoté à la proposition) ×
   `pointsPerUnit` du profil — la mesure chrono (`measure`) n'est qu'informative après
   validation.
-- `PenaltyEvent.customValue` est lu de `PenaltyEntry.customValue` (P2, §4.5).
+- `PenaltyEvent.customLabel`, `customColor` et `customValue` sont lus respectivement de
+  `PenaltyEntry.customLabel`, `.card` et `.customValue` pour une entrée personnalisée (P2,
+  §4.5) : jaune/rouge = points finaux négatifs, noir = élimination et `customValue: null`.
+  Pour toute entrée catalogue, les trois champs moteur valent `null` (la couleur peut aussi être
+  absente dans le contrat moteur compatible v1) : le catalogue actif reste autoritaire.
 
 ### 3.2 Le type `CompetitionState` (normatif, complet)
 
@@ -397,10 +417,10 @@ export interface Scoresheet {
 }
 
 /** Card or fixed penalty, with its validation lifecycle.
- *  Locked flow (agent.md decision 4): table proposes → jury vote IF the targeted
- *  definition (CardDef / FixedPenaltyDef / FormulaPenaltyDef / BonusDef) has
- *  `requiresVote: true` → the president validates EVERYTHING (P1). President's custom
- *  cards are born 'validated'. */
+ *  Locked flow (agent.md decision 4): table proposes → jury vote IF the profile enables
+ *  the event family AND the targeted definition requires it (minus explicit card
+ *  exemptions) → the president validates EVERYTHING (P1). A president's custom card
+ *  follows the effective `cards` family rule. */
 export interface PenaltyEntry {
   id: string;                 // uuid
   kind: 'card' | 'fixed-penalty';
@@ -409,7 +429,7 @@ export interface PenaltyEntry {
   entityId: string;
   passageId: string | null;   // null = attached to the whole competition (a posteriori)
   reasonCode: string | null;  // profile catalog reason ('lateCall', …)
-  customLabel: string | null; // president free-text label (ADD_CUSTOM_CARD)
+  customLabel: string | null; // president free-text label (ADD_CUSTOM_CARD); null otherwise
   customValue: number | null; // NEGATIVE value entered for custom cards (P2); null otherwise
   count: number;              // e.g. 3 slices of 10 s overrun, 2 missed salutes
   status: 'proposed' | 'awaiting-president' | 'validated' | 'rejected';
@@ -420,7 +440,7 @@ export interface PenaltyEntry {
   note: string | null;        // free comment from proposer
 }
 
-/** Majority vote (any definition with requiresVote: true) — full state machine in §6. */
+/** Majority vote (effective profile vote rule) — full state machine in §6. */
 export type VoteSubject =
   | { kind: 'greenCard'; passageId: string }         // +0.5 bonus (Livret 4)
   | { kind: 'penalty'; proposalId: string };           // votes on a 'proposed' PenaltyEntry
@@ -472,7 +492,7 @@ export interface CompetitionState {
     level: 'regional' | 'national'; // jury bounds + aggregation depend on it (SPEC-RULES §2.5)
     judgesCount: number;      // competition parameter, NOT profile (decision 3)
     presidentScores: boolean; // competition parameter, default false (§4.4)
-                              // [À CONFIRMER FFE — défaut retenu : false]
+                              // [PARAMÈTRE MODIFIABLE — valeur initiale : false]
     status: 'setup' | 'running' | 'finished';
     demo: boolean;            // demo/training competition (START_DEMO)
     /** Optional FFE export metadata — edited via UPDATE_COMPETITION (T3), pre-filled
@@ -837,19 +857,25 @@ pas répété non plus.
 - Préconditions : entité connue ; `passageId` connu s'il est fourni ; `reasonCode`
   appartient au catalogue du profil pour cette couleur (`UNKNOWN_TARGET`) ;
   `count ≥ 1` (défaut 1 ; sert aux tranches de 10 s : rouge ×3) (`OUT_OF_RANGE`).
+  Si la carte porte un effet `formula`, aucune autre entrée non `rejected` ne peut exister
+  pour le même triplet `(entityId, passageId, reasonCode)` (`BAD_STATE`) : une violation chrono
+  ne produit qu'un snapshot. Avant validation, corriger le `count` consiste à rejeter la
+  proposition erronée puis à la reproposer ; les deux événements restent dans le journal.
   Le **carton vert n'est pas proposable ici** : il naît d'un vote (V1, §6).
 - Effet : ajoute un `PenaltyEntry {kind:'card', status:'proposed', origin:'table'}`.
-  La suite dépend de la **définition visée** dans le profil (`CardDef`) :
-  `requiresVote: false` → validation président directe (P1) ; `requiresVote: true` →
-  vote (V1 sur `{kind:'penalty'}`), puis validation président après adoption (§6.2).
-- Erreurs : `UNKNOWN_TARGET`, `OUT_OF_RANGE`.
+  La suite dépend de la règle de vote **effective** du profil (`cards` dans
+  `votedEvents` ET `CardDef.requiresVote: true` ET id absent de `exemptCardIds`) :
+  false → validation président directe (P1) ; true → vote (V1 sur
+  `{kind:'penalty'}`), puis validation président après adoption (§6.2).
+- Erreurs : `UNKNOWN_TARGET`, `OUT_OF_RANGE`, `BAD_STATE`.
 
 #### T27 `PROPOSE_FIXED_PENALTY` (malus kata : salut oublié −10/salut, sortie −5 max 3 — valeurs du profil)
 - Payload : `{ kind:'PROPOSE_FIXED_PENALTY'; entityId: string; passageId: string | null; penaltyId: string; count?: number; note?: string }`
 - Préconditions : comme T26 (`penaltyId` au catalogue du profil) ; `count` respecte le
   plafond du profil (ex. 3 sorties max) sinon `OUT_OF_RANGE`.
 - Effet : `PenaltyEntry {kind:'fixed-penalty', status:'proposed', origin:'table'}` ;
-  résolution selon `requiresVote` de la définition visée (`FixedPenaltyDef`), comme T26.
+  résolution selon la règle effective (`fixedPenalties` dans `votedEvents` ET
+  `FixedPenaltyDef.requiresVote`), comme T26.
 - Erreurs : `UNKNOWN_TARGET`, `OUT_OF_RANGE`.
 
 #### T28 `CORRECT_SCORE` (correction post-validation — décision verrouillée 6)
@@ -943,7 +969,7 @@ le client a un slot **juge** ; le passage existe ; la feuille (slot, passage) n'
 `validated` ; le passage est `running`, `paused` ou `done` (jamais `pending`).
 Le président ne note pas **par défaut** : J2–J13 depuis le slot `president` →
 `ROLE_FORBIDDEN`, sauf si le **paramètre de compétition** `info.presidentScores` est
-vrai `[À CONFIRMER FFE — défaut retenu : false, le président du jury ne tient pas de
+vrai `[PARAMÈTRE MODIFIABLE — valeur initiale : false, le président du jury ne tient pas de
 feuille de notation]`.
 
 #### J1 `CLAIM_SLOT` (judge et president)
@@ -1056,11 +1082,11 @@ Préconditions communes P1–P2, V2–V3 : slot `president` acquis (`SLOT_NOT_CL
 #### P1 `RESOLVE_PROPOSAL` (valider/refuser un carton ou malus proposé — voté ou non)
 - Payload : `{ kind:'RESOLVE_PROPOSAL'; proposalId: string; decision:'validated'|'rejected' }`
 - Préconditions : `proposalId` connu (`UNKNOWN_TARGET`) avec `status:'proposed'` ou
-  `'awaiting-president'` (`BAD_STATE`) ; si `status:'proposed'`, la définition visée
-  (`CardDef` / `FixedPenaltyDef` / `FormulaPenaltyDef` / `BonusDef`) a
-  `requiresVote: false` sinon `BAD_STATE` (message : « cette pénalité est soumise au
-  vote du jury » — voie V1). P1 valide donc **les propositions exemptes de vote ET les
-  propositions votées-acceptées** (`awaiting-president`, §6.2).
+  `'awaiting-president'` (`BAD_STATE`) ; si `status:'proposed'`, la règle de vote effective
+  (famille activée, définition `requiresVote`, exemption de carton éventuelle) vaut false,
+  sinon `BAD_STATE` (message : « cette pénalité est soumise au vote du jury » — voie V1).
+  P1 valide donc **les propositions sans vote effectif ET les propositions
+  votées-acceptées** (`awaiting-president`, §6.2).
 - Effet : `status = decision`, `resolvedAtMs`. Si validé et `card:'black'` → entité
   `status:'eliminated'` (invariant 5). Les valeurs numériques (−0,5 / −1 / −10…) sont
   appliquées par le moteur de calcul à la lecture des `PenaltyEntry` validées
@@ -1071,24 +1097,26 @@ Préconditions communes P1–P2, V2–V3 : slot `president` acquis (`SLOT_NOT_CL
 - Payload : `{ kind:'ADD_CUSTOM_CARD'; entityId: string; passageId: string | null; card:'yellow'|'red'|'black'; customLabel: string; value?: number; count?: number }`
 - Préconditions : entité connue ; `customLabel` non vide (`BAD_STATE`) ; `value`
   **NÉGATIF et requis pour `'yellow'|'red'`** (`OUT_OF_RANGE` si absent ou ≥ 0),
-  **ignoré pour `'black'`** ; `count ≥ 1`. Utilisable pendant un passage ou a
-  posteriori, dans les deux modes, **sans** vote ni autre validation (pouvoir propre du
-  président). Pas de vert ici (le vert naît d'un vote, §6). L'UI président pré-remplit
-  `value` avec la valeur standard de la couleur lue du profil, modifiable (DESIGN.md P3).
-- Effet : `PenaltyEntry {kind:'card', status:'validated', origin:'president',
-  customLabel, customValue: value ?? null, reasonCode:null}` (noir : `customValue:
-  null`) ; noir → élimination immédiate (invariant 5). Le moteur applique `customValue`
-  (adaptateur §3.1).
+  **normalisé à `null` pour `'black'` même s'il est fourni** ; `count ≥ 1`. Utilisable pendant un passage ou a
+  posteriori, dans les deux modes. Pas de vert ici (le vert naît d'un vote, §6). L'UI
+  président pré-remplit `value` avec la valeur standard de la couleur lue du profil,
+  modifiable (DESIGN.md P3).
+- Effet : crée `PenaltyEntry {kind:'card', origin:'president', customLabel,
+  customValue: card === 'black' ? null : value, reasonCode:null}`. Si la famille `cards` est votée dans le
+  profil actif (défaut choré), `status:'proposed'` puis voie V1 → P1 ; sinon (défaut kata),
+  `status:'validated'`. Noir → élimination dès validation (invariant 5). L'adaptateur
+  transmet `card` comme `PenaltyEvent.customColor` ; le moteur applique les points
+  jaune/rouge ou l'élimination noire.
 - Erreurs : `UNKNOWN_TARGET`, `BAD_STATE`, `OUT_OF_RANGE`.
 
 #### V1 `OPEN_VOTE` (table **ou** président)
 - Payload : `{ kind:'OPEN_VOTE'; subject: VoteSubject }`
 - Préconditions : aucun vote `open` (`VOTE_ALREADY_OPEN`) ; sujet valide :
-  `greenCard` → `passageId` connu et le profil définit une bonification (`BonusDef`,
-  ex. `greenCard`) avec `requiresVote: true` ; `penalty` → `proposalId` connu,
-  `status:'proposed'`, et la définition visée a `requiresVote: true`
-  (`UNKNOWN_TARGET`/`BAD_STATE`). **Le mode ne conditionne pas le vote** : seul
-  `requiresVote` de la définition visée le fait.
+  `greenCard` → `passageId` connu et la règle effective de sa bonification vaut true ;
+  `penalty` → `proposalId` connu, `status:'proposed'`, et la règle effective de la
+  définition visée vaut true (`UNKNOWN_TARGET`/`BAD_STATE`). **Le mode ne conditionne pas
+  directement le vote** : le profil actif combine `votedEvents`, `requiresVote` et, pour
+  les cartons, `exemptCardIds`.
 - Effet : crée le `Vote` avec électorat **gelé** (§6.1) ; `status:'open'`.
 - Erreurs : `VOTE_ALREADY_OPEN`, `UNKNOWN_TARGET`, `BAD_STATE`.
 
@@ -1401,7 +1429,7 @@ export type ServerMessage = z.infer<typeof ServerMessageSchema>;
 - **Électorat gelé à l'ouverture** : **tous** les slots `judge-*` **liés** (bound) de
   la compétition à cet instant — présents ou non : un juge déconnecté ne réduit pas le
   seuil (déterminisme) —, plus le slot `president` si le paramètre de profil
-  `vote.presidentVotes` est vrai `[À CONFIRMER FFE — défaut retenu : false ; le
+  `vote.presidentVotes` est vrai `[PARAMÈTRE MODIFIABLE — valeur initiale : false ; le
   Livret 4 §4.4.3 dit « la majorité des juges l'emporte » — registre SPEC-RULES.md §8]`.
   Un juge qui prend un slot après l'ouverture ne vote pas sur ce vote.
 - **Calcul du résultat** (à la clôture non annulée) :

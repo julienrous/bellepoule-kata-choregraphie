@@ -1,0 +1,75 @@
+name: Release desktop
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: AppImage and deb
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install smoke dependencies
+        run: npx playwright install --with-deps chromium
+      - name: Build AppImage and deb
+        run: npm run package:linux
+      - name: Verify artifact sizes
+        run: node -e "const fs=require('fs'); const min=50 * 1024 * 1024; for (const f of fs.readdirSync('release').filter(f=>/\.(AppImage|deb)$/.test(f))) { if(fs.statSync('release/'+f).size<=min) throw new Error(f+' is too small'); }"
+      - name: Scan packaged application for native modules
+        run: npm run check:packaged-no-native -- release/linux-unpacked/resources/app.asar
+      - name: Smoke AppImage
+        run: |
+          chmod +x release/*.AppImage
+          KCSL_EXECUTABLE="$(find release -maxdepth 1 -name '*.AppImage' -print -quit)" APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a npm run smoke:release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kata-Choregraphie-SL-linux-${{ github.ref_name }}
+          path: |
+            release/*.AppImage
+            release/*.deb
+          if-no-files-found: error
+
+  windows:
+    name: NSIS and portable exe
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install smoke browser
+        run: npx playwright install chromium
+      - name: Build NSIS and portable executables
+        run: npm run package:win
+      - name: Verify artifact sizes
+        shell: pwsh
+        run: |
+          $min = 50 * 1024 * 1024
+          Get-ChildItem release/*.exe | ForEach-Object { if ($_.Length -le $min) { throw "$($_.Name) is too small" } }
+      - name: Scan packaged application for native modules
+        run: npm run check:packaged-no-native -- release/win-unpacked/resources/app.asar
+      - name: Smoke portable executable
+        shell: pwsh
+        run: |
+          $env:KCSL_EXECUTABLE = (Get-ChildItem release/*Portable*.exe | Select-Object -First 1).FullName
+          npm run smoke:release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kata-Choregraphie-SL-windows-${{ github.ref_name }}
+          path: |
+            release/*Setup*.exe
+            release/*Portable*.exe
+          if-no-files-found: error

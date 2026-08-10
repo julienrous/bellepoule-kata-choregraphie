@@ -305,8 +305,8 @@ grisées, étapes passées re-visitables. Largeur de contenu max 1200px centrée
 - Layout : liste des profils à gauche (rail 280px), détail à droite en sections
   repliables : identité (nom, saison, mode, version), barèmes (retraits kata / grilles
   choré), malus, cartons, agrégation, départage, chronos, votes.
-- Composants : `Table` éditable, `NumberField` avec unité, chips `[À CONFIRMER FFE]`
-  rendues visibles : les badges se rendent depuis `profile.unconfirmed` (liste de
+- Composants : `Table` éditable, `NumberField` avec unité, chips `Paramètre modifiable`
+  rendues visibles : les badges se rendent depuis `profile.configurable` (liste de
   chemins de champs, ex. `units.cellValuePolicy`) — chaque champ listé porte un badge
   `--status-wait-*` avec le défaut retenu en infobulle.
 - États : profil préchargé (« Kata 2025-2026 », « Chorégraphie 2025-2026 ») = badge
@@ -361,7 +361,7 @@ grisées, étapes passées re-visitables. Largeur de contenu max 1200px centrée
   **Centre** : le passage courant — nom (`--text-xl`), club, cellule ou phrase courante
   (choré : « Phrase 4 / 12 » + boutons « Phrase précédente / suivante » —
   `SET_CURRENT_PHRASE`, la table pilote), **chrono** (`TimerDisplay`, `--display-md`)
-  avec bornes min/max du profil [durées 2025-2026 : À CONFIRMER FFE — défaut retenu :
+  avec bornes min/max du profil [durées 2025-2026 : PARAMÈTRE MODIFIABLE — valeur initiale :
   paramètre du profil], boutons « Lancer le passage » (primaire), « Mettre en pause »,
   « Terminer le passage » ; en choré : deux chronos étiquetés « Performance » et
   « Opposition » (2 chronométreurs, Livret 4), start/stop indépendants, règle des 5 s de
@@ -370,8 +370,9 @@ grisées, étapes passées re-visitables. Largeur de contenu max 1200px centrée
   **Droite** (rail 320px) : panneau cartons/malus — saisie d'une proposition
   (`PROPOSE_CARD` / `PROPOSE_FIXED_PENALTY` : jaune −0,5, rouge −1, noir = Éliminé,
   Livret 5 §VI.f ; malus salut −10 sur /100, sortie −5 max ×3, Livret 5 §VI.e) → chip
-  « En attente du président » ou « Soumis au vote du jury » selon `requiresVote` de la
-  définition visée dans le profil (pas selon le mode) en `--status-wait-*` ; état de
+  « En attente du président » ou « Soumis au vote du jury » selon la règle de vote
+  effective du profil (famille activée + `requiresVote` de la définition + exemption
+  éventuelle de carton, jamais selon le mode seul) en `--status-wait-*` ; état de
   saisie de chaque juge
   (statut de feuille UNIQUEMENT : « Brouillon / Validée », n/6 validées — jamais le
   contenu, discipline §4.0) ; présence des slots (points `--status-ok` /
@@ -390,7 +391,7 @@ grisées, étapes passées re-visitables. Largeur de contenu max 1200px centrée
   une décision humaine (décision verrouillée « la pénalité reste une décision
   humaine ») ; pénalités formule choré (−1 / 10 s de dépassement, −1 / % d'opposition
   manquant, Livret 4) : calculées et AFFICHÉES comme proposition à soumettre (vote si la
-  définition a `requiresVote: true`), jamais appliquées seules.
+  règle de vote effective du profil l'exige), jamais appliquées seules.
 
 **T7 — Résultats · corrections · classement** [Phase 3, complété Phases 4-5]
 - Objectif : vérifier, corriger (tracé), classer, annoncer.
@@ -407,7 +408,7 @@ grisées, étapes passées re-visitables. Largeur de contenu max 1200px centrée
   tablette morte : la table ouvre la feuille (même brouillon, exception §4.0) et
   ressaisit, chaque op tracée au journal ; badges de départage (choré : cascade
   pénalités → carton vert → N1 → N2 → décision du jury, Livret 4 ; kata : [départage
-  non spécifié au Livret 5 — À CONFIRMER FFE — défaut retenu : cascade paramétrée du
+  non spécifié au Livret 5 — PARAMÈTRE MODIFIABLE — valeur initiale : cascade paramétrée du
   profil]).
 - États : notes manquantes = tiret cadratin « — », jamais 0 ; correction en cours =
   fond `--status-wait-tint` jusqu'à l'ACK serveur ; jury hors bornes du profil →
@@ -594,7 +595,7 @@ son slot, brouillon compris) — jamais celles d'un autre juge (discipline §4.0
 
 Gabarit : identique à `/judge` (Menu, bannière, slot « Président »). Le président ne
 tient pas de feuille de notation (`presidentScores` est un **paramètre de compétition**,
-défaut `false` [À CONFIRMER FFE] — PROTOCOL.md §4.4) : aucune UI de saisie sur cette
+valeur initiale `false` [PARAMÈTRE MODIFIABLE] — PROTOCOL.md §4.4) : aucune UI de saisie sur cette
 surface.
 
 **P1 — Appairage** [Phase 4] : identique à J1, slot « Président » (unique), reprise
@@ -605,12 +606,14 @@ forcée incluse.
   « cartons saisis par la table, validés par le président »).
 - Layout : file verticale de `CardChip` étendues : couleur du carton ou malus, motif
   (catalogue du profil), passage et pratiquant/équipe concernés, valeur lue du profil
-  (−0,5 / −1 / « Éliminé » / −10…). Actions selon `requiresVote` de la définition visée
-  (CardDef / FormulaPenaltyDef / BonusDef du profil — pas selon le mode) :
-  **`requiresVote: false`** (défaut des cartons kata) → deux boutons « Valider »
-  (primaire) / « Refuser » (contour) — `RESOLVE_PROPOSAL` ; **`requiresVote: true`**
-  (défaut de la plupart des pénalités choré, Livret 4) → un bouton « Soumettre au
-  vote » (`OPEN_VOTE` sur la proposition), puis la carte affiche l'état du vote ; un
+  (−0,5 / −1 / « Éliminé » / −10…). Actions selon la règle effective : famille dans
+  `votedEvents` ET `requiresVote` de la définition visée (CardDef / FixedPenaltyDef /
+  FormulaPenaltyDef / BonusDef), moins `exemptCardIds` pour un carton — jamais selon le
+  mode seul. **Vote effectif faux** (défaut des cartons kata) → deux boutons « Valider »
+  (primaire) / « Refuser » (contour) — `RESOLVE_PROPOSAL` ; **vote effectif vrai**
+  (famille activée, définition `requiresVote: true`, sans exemption ; défaut de la plupart
+  des pénalités choré, Livret 4) → un bouton « Soumettre au vote » (`OPEN_VOTE` sur la
+  proposition), puis la carte affiche l'état du vote ; un
   vote clos « accepté » ramène la carte en tête de file en statut « En attente du
   président » — la pénalité ne s'applique qu'à sa validation (« Valider »,
   `RESOLVE_PROPOSAL`). Carte résolue → quitte la file (geste macro §5).
@@ -622,17 +625,18 @@ forcée incluse.
 **P3 — Ajout d'un carton, libellé libre** [Phase 4]
 - Objectif : le président ajoute un carton à tout moment — pendant un passage ou a
   posteriori — avec libellé personnalisé (décision verrouillée « le président peut
-  ajouter un carton à tout moment, avec libellé personnalisé » ; `ADD_CUSTOM_CARD`,
-  appliqué sans autre validation).
+  ajouter un carton à tout moment, avec libellé personnalisé » ; `ADD_CUSTOM_CARD`).
 - Layout : bouton « + Ajouter un carton » permanent en tête de P2 → modale : choix du
   passage (défaut : en cours) et de l'entité, couleur **jaune / rouge / noir**
   (le carton vert n'est jamais un ajout direct : il naît d'un vote — PROTOCOL.md P2),
   libellé : liste des motifs du profil OU champ libre, champ « Valeur » **pré-rempli
   avec la valeur standard de la couleur** (lue du profil) et **modifiable** (payload
-  `value`, négatif — requis pour jaune/rouge, ignoré pour noir ; stocké dans
-  `customValue`), aperçu de l'effet (« −1 sur la note finale »).
-- Comportements : carton noir → même confirmation renforcée que P2 ; l'élimination est
-  immédiate à l'ACK.
+  `value`, négatif — requis et stocké dans `customValue` pour jaune/rouge, normalisé à
+  `null` pour noir), aperçu de l'effet (« −1 sur la note finale »).
+- Comportements : la sanction personnalisée suit la famille `cards` du profil. Si son vote
+  est effectif (défaut choré), elle entre en file `proposed`, puis vote et validation P1 ;
+  sinon (défaut kata), elle est validée à l'ACK. Carton noir → même confirmation renforcée
+  que P2 ; l'élimination est immédiate seulement à cette validation.
 
 **P4 — Conduite en lecture + votes** [Phases 4-5]
 - Objectif : suivre la conduite comme la table (T6 en lecture seule : chrono, passage en
@@ -801,8 +805,8 @@ Le geste macro, UN par surface :
 - Chip `--radius-pill` : pastille couleur pleine (`--card-*-deep` / `--card-black`) +
   libellé (« Carton jaune ») + valeur depuis le profil (« −0,5 »).
 - États : **en attente** (`status:'proposed'` : fond tint, bord deep, badge « En attente
-  du président » ou « Soumis au vote du jury » selon `requiresVote` de la définition
-  visée dans le profil) ; **validé**
+  du président » ou « Soumis au vote du jury » selon la règle de vote effective du profil)
+  ; **validé**
   (fond deep/black, texte blanc ; libellé personnalisé du président affiché tel quel) ;
   **refusé** (barré, `--ink-3`, conservé au journal) ; **signalé (local, J3)** : contour
   seul + « Signalé » — n'existe que sur la tablette du juge, jamais dans l'état partagé.

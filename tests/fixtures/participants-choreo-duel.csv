@@ -1,0 +1,9 @@
+nom;prenom;date_naissance;sexe;nation;licence;ligue;club;equipe;role;capitaine
+ROCHE;Anna;02/02/1996;F;FRA;010130031001;;NANTES SL;Alpha;combattant;O
+VIDAL;Marc;03/03/1997;M;FRA;010130031002;;NANTES SL;Alpha;combattant;N
+FAURE;Inès;04/04/1998;F;FRA;010130031003;;LYON SL;Beta;combattant;O
+MOREL;Théo;05/05/1999;M;FRA;010130031004;;LYON SL;Beta;combattant;N
+GARNIER;Lou;06/06/1996;F;FRA;010130031005;;LILLE SL;Golf;combattant;O
+PONS;Sacha;07/07/1997;M;FRA;010130031006;;LILLE SL;Golf;combattant;N
+BLANC;Maya;08/08/1998;F;FRA;010130031007;;RENNES SL;Hotel;combattant;O
+COSTA;Nino;09/09/1999;M;FRA;010130031008;;RENNES SL;Hotel;combattant;N

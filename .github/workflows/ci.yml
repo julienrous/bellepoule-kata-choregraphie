@@ -1,0 +1,111 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  quality-and-build:
+    name: Gate and build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Use Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Configure Electron sandbox on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo chown root node_modules/electron/dist/chrome-sandbox
+          sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+
+      - name: Install Playwright browser and Linux system dependencies
+        if: runner.os == 'Linux'
+        run: npx playwright install --with-deps chromium
+
+      - name: Install Playwright browser on Windows
+        if: runner.os == 'Windows'
+        run: npx playwright install chromium
+
+      - name: Smoke npm run dev on Linux
+        if: runner.os == 'Linux'
+        run: xvfb-run -a npm run smoke:dev
+
+      - name: Smoke npm run dev on Windows
+        if: runner.os == 'Windows'
+        run: npm run smoke:dev
+
+      - name: Run gate on Linux
+        if: runner.os == 'Linux'
+        run: xvfb-run -a npm run gate
+
+      - name: Run gate on Windows
+        if: runner.os == 'Windows'
+        run: npm run gate
+
+      - name: Build unpacked desktop application
+        run: npm run build
+
+      - name: Configure packaged Electron sandbox on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo chown root release/linux-unpacked/chrome-sandbox
+          sudo chmod 4755 release/linux-unpacked/chrome-sandbox
+
+      - name: Smoke unpacked desktop application on Linux
+        if: runner.os == 'Linux'
+        run: xvfb-run -a npm run smoke:packaged
+
+      - name: Smoke unpacked desktop application on Windows
+        if: runner.os == 'Windows'
+        run: npm run smoke:packaged
+
+      - name: Scan packaged application for native modules
+        shell: bash
+        run: npm run check:packaged-no-native -- "release/${{ runner.os == 'Windows' && 'win-unpacked' || 'linux-unpacked' }}/resources/app.asar"
+
+      - name: Archive G0 screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: g0-screenshots-${{ matrix.os }}
+          path: test-results/*.png
+          if-no-files-found: warn
+
+      - name: Preserve Linux executable permissions
+        if: runner.os == 'Linux'
+        run: tar -czf desktop-linux-unpacked.tar.gz -C release linux-unpacked
+
+      - name: Archive Linux unpacked desktop build
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-unpacked-ubuntu-latest
+          path: desktop-linux-unpacked.tar.gz
+          if-no-files-found: error
+
+      - name: Archive Windows unpacked desktop build
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-unpacked-windows-latest
+          path: release/win-unpacked/**
+          if-no-files-found: error
