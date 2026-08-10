@@ -189,6 +189,13 @@ export interface OppositionRule {
 
 Mapping état ↔ profil (normatif) : en mode choré, `passage.run === 'run1'` (état,
 PROTOCOL.md) correspond au `runId 'performance'` du profil (timings et composantes).
+Le schéma relationnel impose une entité `individual` en kata et `team` en chorégraphie.
+`minPercentOfPerformance` reste dans `[0,100]`, `countedFromCombatants` ne dépasse jamais
+`team.maxCompetitors`, une opposition n'existe pas sur une catégorie individuelle et, lorsqu'un
+`slotSeconds` est défini, il ne peut être plus court que `maxSeconds`.
+Chaque catégorie porte exactement les runs du mode : `{run1, run2}` en kata et `{performance}`
+en chorégraphie, sans doublon. Chaque composante référence un de ces timings et, réciproquement,
+chaque timing alimente au moins une composante ; un run supplémentaire ou orphelin est refusé.
 
 Sémantique du chrono d'opposition (implémentée par le serveur, consommée par le moteur) : le
 chronométreur maintient un bouton pendant chaque phrase d'opposition. Au relâchement, une fenêtre
@@ -307,6 +314,7 @@ export interface OptionalCriterionDef {
     // kata : 2, 1, 0, "Non évalué" (null), -1 (Corpus)
   appliesOnlyWhenDeclared: boolean;     // true : évalué seulement si déclaré dans la partition
   countsInMax: boolean;                 // true : le max de normalisation inclut ce critère quand évalué
+                                        // false : hors dénominateur, mais weight reste un plafond strict
 }
 
 // —— Grille par unité dynamique (choré N1) ————————————————————
@@ -319,6 +327,18 @@ export interface PerUnitGridComponent extends ComponentBase {
   coefficient: number;                  // 2 : appliqué APRÈS la moyenne (→ /20)
 }
 ```
+
+Pour que `weight` et les bornes publiées soient atteignables, `CriterionDef.max` appartient
+toujours au domaine de saisie : bornes entières pour `integer`, nombre entier de pas entre
+`min` et `max` pour `step`, et échelon égal à `max` pour `levels`.
+
+En schéma v1, plusieurs grilles additives kata peuvent partager `run2`, à condition que leurs
+`criteria[].id` soient uniques entre grilles et qu'une seule porte le critère optionnel de
+connexion. Les `optionalCriteria` sont réservés à ces grilles kata par cellule : une grille
+chorégraphique `per: 'performance'` doit fournir `[]`, faute de donnée de feuille compatible.
+En chorégraphie, les ids de critères sont uniques entre toutes les composantes qui lisent le
+même canal de feuille : toutes les `perUnitGrid` partagent N1 et toutes les `additiveGrid`
+`per: 'performance'` partagent N2. Une même clé ne peut donc jamais désigner deux barèmes.
 
 ### 2.5 Jury et combinaison
 
@@ -406,6 +426,12 @@ export interface BonusDef {
 }
 ```
 
+Les ids de `fixedPenalties`, `cards`, `formulaPenalties` et `bonuses` sont uniques dans un
+espace global, car `PenaltyEvent.defId` ne transporte pas la famille. L'id `custom` est réservé
+aux occurrences personnalisées et ne peut appartenir à aucun catalogue. Un carton noir porte
+nécessairement et exclusivement un effet `elimination`. Un carton à effet `formula` reprend la
+couleur et l'échelle `appliesTo` de la pénalité-formule référencée.
+
 ### 2.7 Vote majoritaire, départage, arrondi
 
 ```ts
@@ -421,8 +447,8 @@ export interface VoteRule {
     // si presidentVotes ; adopté ssi Pour > floor(N/2) ; abstentions et non-votants
     // comptent contre [À CONFIRMER FFE — défaut retenu, §8 C9]
   exemptCardIds: string[];
-    // cartons appliqués SANS vote même en mode voté : décisions du DT
-    // (réclamation invalidée, malus « hors sujet ») [défaut retenu, §8 C11]
+    // exceptions explicites appliquées après le commutateur de famille et requiresVote ;
+    // défaut choré : [] — réclamation invalidée et hors sujet restent votés (§8 C11)
 }
 
 export type TieBreakCriterion =
@@ -442,12 +468,17 @@ export interface RoundingRule {
 }
 ```
 
+La cascade contient exactement un `juryDecision`, obligatoirement en dernière position : aucun
+profil valide ne peut rendre une égalité complète impossible à résoudre humainement.
+
 Mécanisme opérationnel du vote (UNIQUE) : une proposition de pénalité ou de bonification
-passe au vote ssi la définition visée (`CardDef` / `FormulaPenaltyDef` / `BonusDef`) porte
-`requiresVote: true` ; sinon elle va directement en validation président. Un vote adopté ne
-s'applique jamais seul : la validation président reste obligatoire (cf. §2.8).
-`votedEvents` et `exemptCardIds` documentent ce choix par famille d'événements pour
-l'éditeur de profils ; la source de vérité par événement est `requiresVote`.
+passe au vote ssi sa famille figure dans `votedEvents`, si la définition visée
+(`CardDef` / `FixedPenaltyDef` / `FormulaPenaltyDef` / `BonusDef`) porte
+`requiresVote: true` et, pour un carton, si son id ne figure pas dans `exemptCardIds`.
+Ces trois niveaux sont des paramètres effectifs, pas de simples métadonnées. Une sanction
+personnalisée suit le commutateur de famille `cards`. Sinon la proposition va directement
+en validation président. Un vote adopté ne s'applique jamais seul : la validation président
+reste obligatoire (cf. §2.8).
 
 Contrat moteur associé (impératif) :
 1. Aucune valeur intermédiaire n'est arrondie ; seules les valeurs affichées/exportées le sont.
@@ -465,6 +496,7 @@ export interface KataJudgeSheet {          // une par juge et par compétiteur
     cells: {
       cellId: string;
       passes: { passIndex: number; missed: boolean; deductions: DeductionEvent[] }[];
+        // passIndex 1-based dans le contrat moteur ; conversion PROTOCOL.md §3.1
     }[];
   } | null;                                // null = passage non encore noté
   run2: {
@@ -478,6 +510,7 @@ export interface DeductionEvent { deductionId: string; }  // 1 événement = 1 r
 export interface ChoreoJudgeSheet {
   judgeSlot: number;
   n1: { phraseIndex: number; values: Record<string, number>; missed: boolean }[];
+    // phraseIndex 1-based dans le contrat moteur ; conversion PROTOCOL.md §3.1
   n2: Record<string, number> | null;       // criterionId → valeur (pas de 0,25)
   validated: boolean;
 }
@@ -485,10 +518,14 @@ export interface ChoreoJudgeSheet {
 export interface PenaltyEvent {            // carton / malus / pénalité-formule / bonification
   id: string;                              // UUID de l'événement
   defId: string;                           // référence CardDef / FixedPenaltyDef / … ; ou 'custom'
-  customLabel: string | null;              // carton ajouté par le président avec libellé libre
-  customValue: number | null;              // valeur si defId === 'custom' (négative) ; null sinon
+  customLabel: string | null;              // custom : libellé libre non vide ; null sinon
+  customValue: number | null;              // custom jaune/rouge : valeur négative ; null sinon/noir
+  customColor?: 'yellow' | 'red' | 'black' | null;
+                                             // couleur/effect custom ; optionnel pour lire les données v1
   measure: number | null;                  // pénalité-formule : mesure d'entrée (s ou %)
+  count?: number | null;                   // occurrences ou unités de formule snapshotées, entier > 0
   vote: { yes: number; no: number } | null;// résultat du vote si requiresVote
+  eligibleVoterCount?: number | null;      // électorat figé ; inclut abstentions/non-votants
   validatedByPresident: boolean;           // rien ne s'applique sans validation président
 }
 
@@ -499,16 +536,33 @@ export interface TimingMeasures {          // fournies par le chrono serveur
 }
 
 export type CompetitorStatus = 'ranked' | 'eliminated' | 'forfeit' | 'withdrawn';
+
+export interface DeclaredPhrase { phraseIndex: number; classId: string; } // phraseIndex 1-based
+export interface ComputeOptions {
+  declaredPhrases?: DeclaredPhrase[];
+  expectedJurySize?: number;
+}
 ```
+
+`customLabel`, `customValue` et `customColor` ne peuvent surcharger aucune définition du
+catalogue : hors `defId: 'custom'`, ils valent respectivement `null`, `null` et `null`/absent.
+
+Tous les indices de passe et de phrase reçus par le moteur sont donc **1-based**. L'état et les
+commandes réseau restent **0-based** ; l'adaptateur normatif de PROTOCOL.md §3.1 réalise la
+conversion explicite dans les deux sens.
 
 Un `PenaltyEvent` n'entre dans le calcul QUE si `validatedByPresident === true` ET (si le profil
 l'exige) si son vote est acquis. Tout le reste (file d'attente, votes en cours) relève de
 PROTOCOL.md.
 
 La conversion de l'état serveur vers ces types d'entrée (judgeSlot, déductions imbriquées
-par cellule/passe, connexions, décomptes de vote, statuts, `customValue`…) est spécifiée
+par cellule/passe, connexions, décomptes de vote, statuts, `customColor`, `customValue`…) est spécifiée
 par la sous-section « Adaptateur CompetitionState → moteur » de PROTOCOL.md §3.1 ; en
 particulier `validatedByPresident ≡ status === 'validated'` côté état.
+Une carte protocolaire dont l'effet est une formule conserve l'id de la `CardDef` comme
+`PenaltyEvent.defId` : le moteur déréférence la formule pour les points, mais la règle de vote
+effective reste celle de la famille `cards`. Un `defId` de `FormulaPenaltyDef` représente une
+occurrence directe distincte, que le modèle d'état v1 ne produit pas.
 
 ---
 
@@ -517,9 +571,15 @@ particulier `validatedByPresident ≡ status === 'validated'` côté état.
 Le moteur expose deux fonctions pures dans `packages/shared/src/rules/engine/` :
 
 ```ts
-computeCompetitorResult(profile, category, level, sheets, penalties, timing): CompetitorResult
+computeCompetitorResult(profile, category, level, sheets, penalties, timing, options?): CompetitorResult
 computeRanking(profile, results, statuses, juryDecisions): RankingEntry[]
 ```
+
+Dans `CompetitorResult`, `fixedPenaltyPoints` conserve la somme nominale des sanctions ciblant
+l'échelle `combined` (avant `finalScale`) et `penaltyPoints` celle des sanctions ciblant déjà
+l'échelle `final`. Ces valeurs ne sont jamais remplacées par le delta après plancher : le
+départage `lowestPenaltyPoints` compare
+`fixedPenaltyPoints / (finalScale.divideBy ?? 1) + penaltyPoints`.
 
 ### 3.1 Mode Kata — de la saisie brute au classement
 
@@ -544,7 +604,9 @@ valeurs de cellules sommant déjà à 75, aucune mise à l'échelle supplémenta
 **Étape 4 — note d'engagement par juge (composante `engagement`).**
 Brut : `raw(judge) = Σ_cellules (Σ critères) + Σ connexions évaluées` (connexion « Non évalué »
 = exclue). Maximum : `max = Σ_cellules (Σ criterion.max) + Σ_connexions évaluées (2)`.
-`engagement(judge) = raw / max × weight` (normalisation `scaleToWeight`, weight = 25).
+`engagement(judge) = min(weight, raw / max × weight)` (normalisation `scaleToWeight`,
+weight = 25). Le plafond explicite garantit la borne `/25` si un critère optionnel édité porte
+`countsInMax: false` et contribue donc au numérateur sans augmenter le dénominateur.
 [À CONFIRMER FFE — le Livret 5 VI.d définit 3 critères /25 pour « le passage complet », le Corpus
 les décline PAR cellule avec la case Connexion ; défaut retenu : normalisation proportionnelle
 incluant les connexions évaluées — §8 K4.]
@@ -618,8 +680,8 @@ validés président ; pénalités-formule (calculées par le moteur à partir de
   performanceSeconds × 100` ; `mesure = max(0, requis − réel)` → `-1 × ceil(mesure)`
   (« 1 par pourcent manquant », pourcents entamés — §8 C3). Sans objet si `opposition: null`
   (mouvement d'ensemble).
-- Cartons `exemptCardIds` (réclamation invalidée, malus DT « hors sujet ») : appliqués sans
-  vote, validation président requise.
+- Le profil par défaut n'exempte aucun carton : la réclamation invalidée et le malus DT
+  « hors sujet » requièrent eux aussi la majorité, puis la validation président (§8 C11).
 
 **Étape 7 — bonification B.** Carton vert : +0,5 si vote OUI majoritaire ET validation
 président (Livret 4 §4.4.3) ; 1 max par performance (inféré du singulier — §8 C15).
@@ -876,8 +938,8 @@ la valeur saisie reste libre sur la grille 0,25.
 ### 5.6 Pénalités, bonification, vote (Livret 4 §4.4.3, §4.5)
 
 `vote.votedEvents: ['cards', 'formulaPenalties', 'bonuses']` ; `vote.presidentVotes: false`
-(§8 C10) ; `majority: 'strictOverHalf'` (§8 C9) ; `exemptCardIds: ['invalidClaim',
-'dtOffTopic']` (§8 C11). `fixedPenalties: []`.
+(§8 C10) ; `majority: 'strictOverHalf'` (§8 C9) ; `exemptCardIds: []` (§8 C11).
+`fixedPenalties: []`.
 
 Cartons (`appliesTo: 'final'` — la NFP) :
 
@@ -894,7 +956,7 @@ Cartons (`appliesTo: 'final'` — la NFP) :
 | `nonCompliantOutfit` | Rouge | Tenue non conforme | -1 |
 | `overDurationCard` | Rouge | Non-respect de la durée de la performance | formule `overDuration` |
 | `missingOppositionCard` | Rouge | Non-respect du temps d'opposition | formule `missingOpposition` |
-| `invalidClaim` | Rouge | Réclamation invalidée | -1 (sans vote — décision DT, « s'ajoute aux pénalités existantes ») |
+| `invalidClaim` | Rouge | Réclamation invalidée | -1 (vote majoritaire puis validation président) |
 | `injury` | Noir | Blessure causée lors de l'exécution | élimination |
 | `assistantIntervention` | Noir | Intervention d'un assistant plateau dans la chorégraphie | élimination |
 | `unsportsmanlike` | Noir | Faute contre l'esprit sportif, absence de salut | élimination |
@@ -911,7 +973,8 @@ Pénalités-formule :
 Bonification : `greenCard` (carton vert), **+0,5** sur la note finale, vote majoritaire
 obligatoire (Livret 4 §4.4.3) ; 1 max par performance [À CONFIRMER FFE — inféré du
 singulier du Livret 4 §4.4.3, défaut : 1 — §8 C15]. Malus DT « hors sujet » (`dtOffTopic`) : occurrence
-`custom` créée par le président (valeur saisie), exemptée de vote (§8 C11).
+`custom` créée par le président (valeur saisie), soumise à la majorité puis à la validation
+président (§8 C11).
 
 ### 5.7 Arrondi
 
@@ -1432,11 +1495,13 @@ MARTIN;Léa;03/09/2001;F;FRA;010130025512;IDF;PARIS ASL;Echo;combattant;N
 
 ## 8. Registre des zones grises
 
-Toutes les valeurs `[À CONFIRMER FFE]` du document, leur défaut retenu et leur emplacement dans
-le profil. Chacune est un champ éditable de l'UI (éditeur de profils, Phase 3) — jamais un
-comportement codé en dur. À la confirmation FFE, on édite le profil et on incrémente `revision`.
-Les chemins de champs de ce registre remplissent `RulesProfile.unconfirmed` (§2.1) dans les
-DEUX profils par défaut ; l'UI rend les badges `[À CONFIRMER FFE]` depuis ce champ.
+Toutes les valeurs `[À CONFIRMER FFE]` du document, leur défaut retenu et leur emplacement
+propriétaire. Toute valeur représentable par le schéma v1 est éditable dans son domaine —
+jamais codée en dur. K10 est sérialisé, mais un mapping incompatible avec les feuilles v1 est
+refusé explicitement (SI-013) ; C10/C14 et G1/G2 relèvent respectivement de la compétition et
+de l'export. À la confirmation FFE, on édite le profil ou la configuration propriétaire et on
+incrémente sa révision. Les chemins effectivement portés par un profil remplissent
+`RulesProfile.unconfirmed` (§2.1) ; l'UI rend les badges `[À CONFIRMER FFE]` depuis ce champ.
 
 | # | Sujet | Défaut retenu | Champ du profil |
 |---|---|---|---|
@@ -1449,7 +1514,7 @@ DEUX profils par défaut ; l'UI rend les badges `[À CONFIRMER FFE]` depuis ce c
 | K7 | Plancher 0 sur la note /100 et la note /20 kata (livret silencieux) | Plancher 0 aux deux étages | `combination.combinedFloorZero`, `finalFloorZero` |
 | K8 | Plafond du malus « oubli de salut » | Illimité (de fait ≤ 2 par passage) | `fixedPenalties[missedSalute].maxOccurrences` |
 | K9 | Départage kata (absent du Livret 5) | Cascade proposée §4.8 : pénalités → technique → engagement → jury | `tieBreak` |
-| K10 | Part exacte des passages dans chaque note (« dépend majoritairement du 1er/2e passage ») | Technique = 100 % run 1 ; Engagement = 100 % run 2 | `components[].runId` (un run par composante) |
+| K10 | Part exacte des passages dans chaque note (« dépend majoritairement du 1er/2e passage ») | Technique = 100 % run 1 ; Engagement = 100 % run 2 ; la forme v1 des feuilles ne représente pas le mapping inverse, qui est donc refusé explicitement (SI-013) | `components[].runId` (mapping FFE sérialisé ; extension du contrat de feuille requise pour une autre répartition) |
 | C1 | Valeurs numériques des échelons N1 Faible/Correct/Bon (non chiffrées au Livret 4) | Pas uniforme de 1 pt calé sur le max : /3 → 1/2/3 ; /4 → 2/3/4 | `components[n1].criteria[].input.levels` |
 | C2 | Phrase déclarée non réalisée | Notée 0, comptée dans la moyenne | `units.missedUnitPolicy` |
 | C3 | Arrondi du « pourcent d'opposition manquant » | Pourcent entamé : `ceil` | `formulaPenalties[missingOpposition].unit` |
@@ -1460,7 +1525,7 @@ DEUX profils par défaut ; l'UI rend les badges `[À CONFIRMER FFE]` depuis ce c
 | C8 | Agrégation de N1/N2 pour le départage (troncature ou pas ?) | Moyenne simple sur tous les juges | `tieBreak[].aggregation` |
 | C9 | Définition de « la majorité des juges l'emporte » | Majorité STRICTE : adopté ssi Pour > floor(N/2), N = tous les slots juges LIÉS de la compétition (présents ou non), + le président si `vote.presidentVotes` ; abstentions et non-votants comptent contre ; égalité = rejet | `vote.majority` |
 | C10 | Le président du jury note-t-il et vote-t-il ? | Non aux deux (Livret 4 §4.4.3 « la majorité des juges l'emporte ») : il orchestre et valide. Noter : `presidentScores` = paramètre de COMPÉTITION (défaut `false` — PROTOCOL.md) ; voter : `vote.presidentVotes` = paramètre de PROFIL (défaut `false`) | `vote.presidentVotes` (+ paramètre de compétition `presidentScores`) |
-| C11 | Vote pour « réclamation invalidée » et malus DT « hors sujet » | Exemptés de vote (décisions du DT), validation président requise | `vote.exemptCardIds` |
+| C11 | Vote pour « réclamation invalidée » et malus DT « hors sujet » | Soumis à la majorité des juges puis à la validation président ; aucune exemption par défaut (SI-006) | `vote.exemptCardIds` (`[]`) |
 | C12 | Moyenne tronquée avec petit jury (garde-fou) | Si N < 4 : repli moyenne simple + avertissement | `judging.trimmedMeanMinJury` |
 | C13 | Plancher de la NFP (peut-elle être négative ?) | Plancher 0 | `combination.finalFloorZero` |
 | C14 | Qui classe chaque phrase simple/complexe/avancée (non précisé) | La table saisit depuis le projet chorégraphique ; le président peut corriger (tracé) | donnée de compétition (pas du profil) |
