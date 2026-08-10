@@ -56,12 +56,13 @@ export function attachWebSocketServer(
   const contexts = new Map<WebSocket, ConnectionContext>();
 
   const broadcast = (): void => {
-    if (!store.state) return;
-    const message: ServerMessage = {
-      type: "STATE",
-      revision: store.state.revision,
-      state: store.state,
-    };
+    const message: ServerMessage = store.state
+      ? {
+          type: "STATE",
+          revision: store.state.revision,
+          state: store.state,
+        }
+      : { type: "RESET", revision: 0 };
     for (const socket of server.clients) send(socket, message);
   };
 
@@ -248,7 +249,7 @@ export function attachWebSocketServer(
           send(socket, {
             type: "ACK",
             cmdId: message.cmdId,
-            revision: state.revision,
+            revision: state?.revision ?? 0,
           });
           broadcast();
         } catch (error) {

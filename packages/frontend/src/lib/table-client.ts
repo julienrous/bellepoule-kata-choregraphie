@@ -48,6 +48,8 @@ function openSocket(
       });
     } else if (message.type === "STATE") {
       set({ state: message.state });
+    } else if (message.type === "RESET") {
+      set({ state: null });
     } else if (message.type === "ACK") {
       pending.get(message.cmdId)?.resolve();
       pending.delete(message.cmdId);

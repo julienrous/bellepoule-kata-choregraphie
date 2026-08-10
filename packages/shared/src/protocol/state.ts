@@ -199,6 +199,15 @@ export interface CompetitionState {
     presidentScores: boolean;
     status: "setup" | "running" | "finished";
     demo: boolean;
+    exportMeta?: {
+      qualificative?: boolean;
+      lieu?: string;
+      ligueOrganisatrice?: string;
+      idExtranetFfe?: string;
+      dtReferentAsl?: string;
+      sexe?: "mixte" | "H" | "F";
+      titreLong?: string;
+    };
   };
   rulesProfile: RulesProfile | null;
   competitors: Competitor[];

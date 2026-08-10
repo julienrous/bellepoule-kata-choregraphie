@@ -6,6 +6,7 @@ import {
   type CompetitionState,
   type CriterionDef,
   type ErrorCode,
+  type Mode,
   type Passage,
   type PenaltyEntry,
   type Role,
@@ -87,6 +88,20 @@ function newScoresheet(judgeSlotId: SlotId, passageId: string): Scoresheet {
   };
 }
 
+function seededShuffle<T>(values: readonly T[], seed: number): T[] {
+  let state = seed >>> 0;
+  const random = (): number => {
+    state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
+    return state / 0x1_0000_0000;
+  };
+  const result = [...values];
+  for (let index = result.length - 1; index > 0; index -= 1) {
+    const target = Math.floor(random() * (index + 1));
+    [result[index], result[target]] = [result[target]!, result[index]!];
+  }
+  return result;
+}
+
 export class ApplicationStore {
   public state: CompetitionState | null = null;
   public readonly profiles = new Map<string, StoredProfile>();
@@ -96,6 +111,7 @@ export class ApplicationStore {
   >();
   public readonly processedCommandIds = new Set<string>();
   public accessCode = "";
+  private previousCompetitionId: string | null = null;
   private applicationQueue: Promise<void> = Promise.resolve();
   private revision = 0;
 
@@ -123,7 +139,7 @@ export class ApplicationStore {
   public apply(
     command: Command,
     context: { cmdId: string; role: Role; slotId: SlotId | null },
-  ): Promise<CompetitionState> {
+  ): Promise<CompetitionState | null> {
     const operation = this.applicationQueue.then(() =>
       this.applyNow(command, context),
     );
@@ -137,7 +153,7 @@ export class ApplicationStore {
   private async applyNow(
     command: Command,
     context: { cmdId: string; role: Role; slotId: SlotId | null },
-  ): Promise<CompetitionState> {
+  ): Promise<CompetitionState | null> {
     if (context.role === "public") {
       throw new CommandError(
         "ROLE_FORBIDDEN",
@@ -177,6 +193,38 @@ export class ApplicationStore {
         "ROLE_FORBIDDEN",
         "La table ne peut pas réclamer un slot de juge.",
       );
+    }
+
+    if (command.kind === "EXIT_DEMO") {
+      const demo = this.requireState();
+      if (!demo.info.demo)
+        throw new CommandError(
+          "BAD_STATE",
+          "La compétition active n’est pas une démo.",
+        );
+      this.revision += 1;
+      demo.revision = this.revision;
+      await this.appendEvent(context, command);
+      await this.persistCompetition();
+      const activeSlots = clone(demo.slots);
+      const previous = this.previousCompetitionId;
+      this.previousCompetitionId = null;
+      await this.persistSession();
+      if (previous) {
+        await this.loadCompetition(previous);
+        this.state!.slots = createSlots(this.state!.info.judgesCount).map(
+          (slot) =>
+            activeSlots.find(({ slotId }) => slotId === slot.slotId) ?? slot,
+        );
+        this.revision += 1;
+        this.state!.revision = this.revision;
+        await this.persistCompetition();
+      } else {
+        this.state = null;
+        await rm(join(this.dataDirectory, "current.json"), { force: true });
+      }
+      this.processedCommandIds.add(context.cmdId);
+      return this.state;
     }
 
     if (command.kind === "CREATE_COMPETITION") {
@@ -228,6 +276,8 @@ export class ApplicationStore {
       };
     } else if (command.kind === "LOAD_COMPETITION") {
       await this.loadCompetition(command.competitionId);
+    } else if (command.kind === "START_DEMO") {
+      await this.startDemo(command.mode, command.seed ?? 42);
     } else {
       const state = this.requireState();
       this.applyToState(state, command, context);
@@ -275,6 +325,32 @@ export class ApplicationStore {
         );
         return;
       }
+      case "PUBLISH_RESULT": {
+        const passage = this.passage(state, command.passageId);
+        if (state.publicDisplay.publishedPassageIds.includes(passage.id))
+          throw new CommandError("BAD_STATE", "Ce résultat est déjà publié.");
+        const validated = Array.from(
+          { length: state.info.judgesCount },
+          (_, index) => `judge-${index + 1}`,
+        ).every((slotId) =>
+          state.scoresheets.some(
+            (sheet) =>
+              sheet.judgeSlotId === slotId &&
+              sheet.passageId === passage.id &&
+              sheet.status === "validated",
+          ),
+        );
+        if (!validated)
+          throw new CommandError(
+            "BAD_STATE",
+            "Toutes les feuilles doivent être validées avant publication.",
+          );
+        state.publicDisplay.publishedPassageIds.push(passage.id);
+        return;
+      }
+      case "START_DEMO":
+      case "EXIT_DEMO":
+        return;
       case "ASSIGN_RULES_PROFILE":
         if (command.profile.mode !== state.info.mode) {
           throw new CommandError(
@@ -1500,6 +1576,197 @@ export class ApplicationStore {
       }));
   }
 
+  public async auditEvents(): Promise<unknown[]> {
+    if (!this.state) return [];
+    const path = join(
+      this.dataDirectory,
+      `events-${this.state.competitionId}.jsonl`,
+    );
+    const content = await readFile(path, "utf8").catch(() => "");
+    return content
+      .split(/\r?\n/u)
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as unknown);
+  }
+
+  private async startDemo(mode: Mode, seed: number): Promise<void> {
+    if (!Number.isInteger(seed))
+      throw new CommandError(
+        "OUT_OF_RANGE",
+        "La graine de démo doit être un entier.",
+      );
+    const previous = this.state;
+    if (!previous?.info.demo)
+      this.previousCompetitionId = previous?.competitionId ?? null;
+    const judgesCount = mode === "kata" ? 3 : 7;
+    const slots = createSlots(judgesCount).map(
+      (slot) =>
+        previous?.slots.find(({ slotId }) => slotId === slot.slotId) ?? slot,
+    );
+    const profile = clone(
+      mode === "kata" ? KATA_2025_2026_PROFILE : CHOREO_2025_2026_PROFILE,
+    );
+    const category = mode === "kata" ? "dulon" : "duel";
+    const competitionId = `demo-${mode}-${seed}`;
+    const surnames = [
+      "MARTIN",
+      "DURAND",
+      "BERNARD",
+      "PETIT",
+      "ROBERT",
+      "RICHARD",
+      "MOREAU",
+      "SIMON",
+    ];
+    const firstNames = [
+      "Léa",
+      "Hugo",
+      "Zoé",
+      "Yann",
+      "Nora",
+      "Émile",
+      "Inès",
+      "Sacha",
+    ];
+    const competitors =
+      mode === "kata"
+        ? surnames.map((lastName, index) => ({
+            id: `demo-kata-${seed}-${index + 1}`,
+            lastName,
+            firstName: firstNames[index]!,
+            license: `99999999${String(index + 1).padStart(4, "0")}`,
+            club: ["PARIS ASL", "NANTES SL", "LYON SL", "LILLE SL"][index % 4]!,
+            ligue: "DEMO",
+            birthDate: `199${index}-0${(index % 8) + 1}-15`,
+            sex: index % 2 === 0 ? ("F" as const) : ("M" as const),
+            nation: "FRA",
+            status: "active" as const,
+          }))
+        : [];
+    const teamNames = ["Alpha", "Beta", "Gamma", "Delta"];
+    const teams =
+      mode === "choreo"
+        ? teamNames.map((name, index) => ({
+            id: `demo-choreo-${seed}-${index + 1}`,
+            name,
+            club: ["NANTES SL", "LYON SL", "MARSEILLE SL", "TOULOUSE SL"][
+              index
+            ]!,
+            status: "active" as const,
+            members: [0, 1].map((memberIndex) => ({
+              id: `demo-member-${seed}-${index + 1}-${memberIndex + 1}`,
+              lastName: surnames[index * 2 + memberIndex]!,
+              firstName: firstNames[index * 2 + memberIndex]!,
+              license: `88888888${String(index * 2 + memberIndex + 1).padStart(4, "0")}`,
+              role: "competitor" as const,
+              isCaptain: memberIndex === 0,
+            })),
+          }))
+        : [];
+    const ids = seededShuffle(
+      mode === "kata"
+        ? competitors.map(({ id }) => id)
+        : teams.map(({ id }) => id),
+      seed,
+    );
+    const passage = (
+      run: "run1" | "run2",
+      entityId: string,
+      order: number,
+    ): Passage => ({
+      id: `p-${run}-${entityId}`,
+      run,
+      entityId,
+      order,
+      status: "pending",
+      startedAtMs: null,
+      endedAtMs: null,
+      recordedTimes: {
+        durationMs: null,
+        performanceMs: null,
+        oppositionMs: null,
+      },
+      timePenaltySuggestion: [],
+    });
+    this.state = {
+      schemaVersion: 1,
+      revision: this.revision,
+      competitionId,
+      info: {
+        name: mode === "kata" ? "Démo Kata" : "Démo Chorégraphie",
+        mode,
+        category,
+        date: "2026-03-14",
+        level: "national",
+        judgesCount,
+        presidentScores: false,
+        status: "setup",
+        demo: true,
+      },
+      rulesProfile: profile,
+      competitors,
+      teams,
+      cellOrders:
+        mode === "kata" && profile.units.kind === "fixedCells"
+          ? Object.fromEntries(
+              competitors.map(({ id }) => [
+                id,
+                profile.units.kind === "fixedCells"
+                  ? profile.units.cells.map((cell) => cell.id)
+                  : [],
+              ]),
+            )
+          : {},
+      declaredConnections: {},
+      choreoProjects:
+        mode === "choreo"
+          ? Object.fromEntries(
+              teams.map(({ id, name }) => [
+                id,
+                {
+                  title: `Projet ${name}`,
+                  phrases: ["simple", "complex", "advanced", "advanced"].map(
+                    (classification, index) => ({
+                      index,
+                      label: `Phrase ${index + 1}`,
+                      classification: classification as
+                        "simple" | "complex" | "advanced",
+                    }),
+                  ),
+                  announcedPerformanceMs: 180_000,
+                  announcedOppositionMs: 110_000,
+                  notes: "Données fictives d’entraînement",
+                },
+              ]),
+            )
+          : {},
+      runs: { run1: { status: "pending" }, run2: { status: "pending" } },
+      passages: [
+        ...ids.map((id, index) => passage("run1", id, index + 1)),
+        ...(mode === "kata"
+          ? ids.map((id, index) => passage("run2", id, index + 1))
+          : []),
+      ],
+      conduct: {
+        currentRun: null,
+        currentPassageId: null,
+        currentPhraseIndex: null,
+        timers: {
+          passage: emptyTimer(),
+          performance: emptyTimer(),
+          opposition: emptyTimer(),
+        },
+      },
+      scoresheets: [],
+      penalties: [],
+      votes: [],
+      corrections: [],
+      slots,
+      publicDisplay: { publishedPassageIds: [] },
+    };
+    await this.persistSession();
+  }
+
   private requireState(): CompetitionState {
     if (!this.state)
       throw new CommandError(
@@ -2103,12 +2370,24 @@ export class ApplicationStore {
   private async loadSession(): Promise<void> {
     const path = join(this.dataDirectory, "server-session.json");
     const existing = await readFile(path, "utf8")
-      .then((text) => JSON.parse(text) as { accessCode: string })
+      .then(
+        (text) =>
+          JSON.parse(text) as {
+            accessCode: string;
+            previousCompetitionId?: string | null;
+          },
+      )
       .catch(() => null);
     this.accessCode = existing?.accessCode ?? this.generateAccessCode();
-    await this.atomicJson(path, {
+    this.previousCompetitionId = existing?.previousCompetitionId ?? null;
+    await this.persistSession();
+  }
+
+  private async persistSession(): Promise<void> {
+    await this.atomicJson(join(this.dataDirectory, "server-session.json"), {
       schemaVersion: 1,
       accessCode: this.accessCode,
+      previousCompetitionId: this.previousCompetitionId,
     });
   }
 

@@ -20,7 +20,9 @@ type View =
   | "participants"
   | "orders"
   | "conduct"
-  | "results";
+  | "results"
+  | "audit"
+  | "exports";
 
 interface ProfileSummary {
   id: string;
@@ -100,6 +102,7 @@ function Home({
   onResume: () => void;
 }): React.JSX.Element {
   const send = useTableConnection((value) => value.send);
+  const [demoChoice, setDemoChoice] = useState(false);
   const [competitions, setCompetitions] = useState<
     Array<{
       competitionId: string;
@@ -155,10 +158,39 @@ function Home({
         <Button variant="ghost" disabled>
           Ouvrir un fichier…
         </Button>
-        <Button variant="ghost" disabled>
+        <Button
+          variant="ghost"
+          onClick={() => setDemoChoice((value) => !value)}
+        >
           Mode démo
         </Button>
       </div>
+      {demoChoice && (
+        <section
+          className="demo-choice"
+          aria-label="Choisir le mode de démonstration"
+        >
+          <strong>Entraîner le jury en :</strong>
+          <Button
+            onClick={() =>
+              void send({ kind: "START_DEMO", mode: "kata", seed: 42 }).then(
+                onResume,
+              )
+            }
+          >
+            Kata
+          </Button>
+          <Button
+            onClick={() =>
+              void send({ kind: "START_DEMO", mode: "choreo", seed: 42 }).then(
+                onResume,
+              )
+            }
+          >
+            Chorégraphie
+          </Button>
+        </section>
+      )}
     </div>
   );
 }
@@ -1422,6 +1454,40 @@ function ConductPanel({
                       Terminer le passage
                     </Button>
                   )}
+                  {passage.status === "done" && (
+                    <Button
+                      variant="primary"
+                      disabled={
+                        state.publicDisplay.publishedPassageIds.includes(
+                          passage.id,
+                        ) ||
+                        Array.from(
+                          { length: state.info.judgesCount },
+                          (_, index) => `judge-${index + 1}`,
+                        ).some(
+                          (slotId) =>
+                            !state.scoresheets.some(
+                              (sheet) =>
+                                sheet.passageId === passage.id &&
+                                sheet.judgeSlotId === slotId &&
+                                sheet.status === "validated",
+                            ),
+                        )
+                      }
+                      onClick={() =>
+                        void send({
+                          kind: "PUBLISH_RESULT",
+                          passageId: passage.id,
+                        })
+                      }
+                    >
+                      {state.publicDisplay.publishedPassageIds.includes(
+                        passage.id,
+                      )
+                        ? "Résultat publié"
+                        : "Publier sur l’écran public"}
+                    </Button>
+                  )}
                 </div>
                 {state.info.mode === "choreo" && (
                   <form
@@ -2123,6 +2189,268 @@ function ChoreoCorrectionEditor({
   );
 }
 
+interface AuditEvent {
+  atMs: number;
+  revision: number;
+  role: string;
+  slotId: string | null;
+  cmd: { kind: string; reason?: string; [key: string]: unknown };
+}
+
+const auditLabels: Record<string, string> = {
+  CORRECT_SCORE: "Correction d’une note",
+  CREATE_COMPETITION: "Création de la compétition",
+  LOAD_COMPETITION: "Chargement de la compétition",
+  PUBLISH_RESULT: "Publication sur l’écran public",
+  SET_COMPETITOR_STATUS: "Changement de statut",
+  START_DEMO: "Démarrage du mode démo",
+  EXIT_DEMO: "Sortie du mode démo",
+  VALIDATE_SCORESHEET: "Validation d’une feuille",
+  PROPOSE_CARD: "Proposition d’un carton",
+  RESOLVE_PROPOSAL: "Décision du président",
+};
+
+function AuditPanel({ state }: { state: CompetitionState }): React.JSX.Element {
+  const [events, setEvents] = useState<AuditEvent[]>([]);
+  const [role, setRole] = useState("all");
+  const [kind, setKind] = useState("all");
+  const [query, setQuery] = useState("");
+  useEffect(() => {
+    void fetch("/api/audit")
+      .then((response) => response.json())
+      .then((value: AuditEvent[]) => setEvents(value));
+  }, [state.revision]);
+  const kinds = [...new Set(events.map((event) => event.cmd.kind))].sort();
+  const filtered = events.filter((event) => {
+    const text =
+      `${auditLabels[event.cmd.kind] ?? event.cmd.kind} ${event.cmd.reason ?? ""} ${JSON.stringify(event.cmd)}`.toLocaleLowerCase(
+        "fr",
+      );
+    return (
+      (role === "all" || event.role === role) &&
+      (kind === "all" || event.cmd.kind === kind) &&
+      text.includes(query.toLocaleLowerCase("fr"))
+    );
+  });
+  return (
+    <Panel
+      title="Journal d’audit"
+      description="Historique chronologique, append-only, de toutes les décisions acceptées."
+    >
+      <div className="audit-filters">
+        <Field label="Rôle">
+          <select
+            value={role}
+            onChange={(event) => setRole(event.target.value)}
+          >
+            <option value="all">Tous les rôles</option>
+            <option value="table">Table</option>
+            <option value="judge">Juge</option>
+            <option value="president">Président</option>
+          </select>
+        </Field>
+        <Field label="Type d’action">
+          <select
+            value={kind}
+            onChange={(event) => setKind(event.target.value)}
+          >
+            <option value="all">Toutes les actions</option>
+            {kinds.map((value) => (
+              <option key={value} value={value}>
+                {auditLabels[value] ?? value}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Rechercher">
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Motif, action…"
+          />
+        </Field>
+      </div>
+      <div className="results-table audit-table">
+        <table>
+          <thead>
+            <tr>
+              <th>Horodatage</th>
+              <th>Rôle</th>
+              <th>Action</th>
+              <th>Détail</th>
+            </tr>
+          </thead>
+          <tbody>
+            {[...filtered].reverse().map((event) => (
+              <tr key={`${event.revision}-${event.atMs}`}>
+                <td>{new Date(event.atMs).toLocaleString("fr-FR")}</td>
+                <td>
+                  {event.role === "table"
+                    ? "Table"
+                    : event.role === "president"
+                      ? "Président"
+                      : `Juge${event.slotId ? ` · ${event.slotId}` : ""}`}
+                </td>
+                <td>{auditLabels[event.cmd.kind] ?? event.cmd.kind}</td>
+                <td>
+                  {event.cmd.reason ??
+                    ("customLabel" in event.cmd
+                      ? String(event.cmd.customLabel)
+                      : `Révision ${event.revision}`)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Panel>
+  );
+}
+
+function ExportsPanel({
+  state,
+}: {
+  state: CompetitionState;
+}): React.JSX.Element {
+  const send = useTableConnection((value) => value.send);
+  const meta = state.info.exportMeta ?? {};
+  const entities = state.info.mode === "kata" ? state.competitors : state.teams;
+  const cards = [
+    [
+      ".fff Windows",
+      "/api/export/fff?encoding=win",
+      "Compatible BellePoule en Windows-1252",
+    ],
+    [
+      ".fff UTF-8",
+      "/api/export/fff?encoding=utf8",
+      "Classement FFE en UTF-8 sans BOM",
+    ],
+    ["XML FFE", "/api/export/xml-ffe", "CompetitionIndividuelle, ISO-8859-1"],
+    ["Classeur .xlsx", "/api/export/xlsx", "Classement et détail par juge"],
+    [
+      "PDF classement",
+      "/api/export/pdf/ranking",
+      "Classement A4 prêt à imprimer",
+    ],
+    [
+      "PDF feuilles vierges",
+      "/api/export/pdf/score-sheets",
+      "Mode dégradé généré depuis le règlement",
+    ],
+    [
+      "JSON classement national",
+      "/api/export/json-national",
+      "Échange fédéral structuré",
+    ],
+  ];
+  return (
+    <Panel
+      title="Exports"
+      description="Téléchargez un instantané valide, même pendant la compétition."
+    >
+      <form
+        className="export-meta"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const data = new FormData(event.currentTarget);
+          void send({
+            kind: "UPDATE_COMPETITION",
+            exportMeta: {
+              qualificative: data.get("qualificative") === "on",
+              lieu: String(data.get("lieu") ?? ""),
+              ligueOrganisatrice: String(data.get("ligueOrganisatrice") ?? ""),
+              idExtranetFfe: String(data.get("idExtranetFfe") ?? ""),
+              dtReferentAsl: String(data.get("dtReferentAsl") ?? ""),
+              sexe: String(data.get("sexe") ?? "mixte") as "mixte" | "H" | "F",
+              titreLong: String(data.get("titreLong") ?? ""),
+            },
+          });
+        }}
+      >
+        <h3>Métadonnées fédérales</h3>
+        <div className="form-grid">
+          <Field label="Titre long">
+            <input
+              name="titreLong"
+              defaultValue={meta.titreLong ?? state.info.name}
+            />
+          </Field>
+          <Field label="Lieu">
+            <input name="lieu" defaultValue={meta.lieu ?? ""} />
+          </Field>
+          <Field label="Ligue organisatrice">
+            <input
+              name="ligueOrganisatrice"
+              defaultValue={meta.ligueOrganisatrice ?? ""}
+            />
+          </Field>
+          <Field label="Identifiant extranet FFE">
+            <input
+              name="idExtranetFfe"
+              defaultValue={meta.idExtranetFfe ?? ""}
+            />
+          </Field>
+          <Field label="DT référent ASL">
+            <input
+              name="dtReferentAsl"
+              defaultValue={meta.dtReferentAsl ?? ""}
+            />
+          </Field>
+          <Field label="Sexe de l’épreuve">
+            <select name="sexe" defaultValue={meta.sexe ?? "mixte"}>
+              <option value="mixte">Mixte</option>
+              <option value="H">Hommes</option>
+              <option value="F">Femmes</option>
+            </select>
+          </Field>
+        </div>
+        <label className="check-field">
+          <input
+            name="qualificative"
+            type="checkbox"
+            defaultChecked={meta.qualificative}
+          />{" "}
+          Compétition qualificative
+        </label>
+        <Button type="submit">Enregistrer les métadonnées</Button>
+      </form>
+      <div className="export-grid">
+        {cards.map(([title, href, description]) => (
+          <article className="export-card" key={href}>
+            <h3>{title}</h3>
+            <p>{description}</p>
+            <a className="button button--primary" href={href}>
+              Exporter…
+            </a>
+          </article>
+        ))}
+        <article className="export-card">
+          <h3>PDF fiche compétiteur</h3>
+          <p>Note finale et détail de chaque juge.</p>
+          <select
+            aria-label="Compétiteur pour la fiche"
+            onChange={(event) => {
+              if (event.target.value)
+                window.location.href = `/api/export/pdf/competitor/${event.target.value}`;
+            }}
+            defaultValue=""
+          >
+            <option value="" disabled>
+              Choisir…
+            </option>
+            {entities.map((entity) => (
+              <option value={entity.id} key={entity.id}>
+                {entityName(state, entity.id)}
+              </option>
+            ))}
+          </select>
+        </article>
+      </div>
+    </Panel>
+  );
+}
+
 function Panel({
   title,
   description,
@@ -2156,6 +2484,19 @@ function AppShell({ state }: { state: CompetitionState }): React.JSX.Element {
     view === "conduct" ? "conduct" : view === "results" ? "results" : "setup";
   return (
     <div className="app-shell">
+      {state.info.demo && (
+        <div className="demo-banner">
+          Mode démo — aucune donnée officielle
+          <Button
+            variant="ghost"
+            onClick={() =>
+              void useTableConnection.getState().send({ kind: "EXIT_DEMO" })
+            }
+          >
+            Quitter la démo
+          </Button>
+        </div>
+      )}
       <header className="topbar">
         <div>
           <p className="product-name" data-testid="foundation-title">
@@ -2242,6 +2583,18 @@ function AppShell({ state }: { state: CompetitionState }): React.JSX.Element {
           >
             Résultats
           </button>
+          <button
+            className={view === "audit" ? "active" : ""}
+            onClick={() => setView("audit")}
+          >
+            Journal d’audit
+          </button>
+          <button
+            className={view === "exports" ? "active" : ""}
+            onClick={() => setView("exports")}
+          >
+            Exports
+          </button>
         </nav>
         <main className="main-content">
           {error && <div className="global-error">{error}</div>}
@@ -2251,6 +2604,8 @@ function AppShell({ state }: { state: CompetitionState }): React.JSX.Element {
           {view === "orders" && <OrdersPanel state={state} />}
           {view === "conduct" && <ConductPanel state={state} />}
           {view === "results" && <ResultsPanel state={state} />}
+          {view === "audit" && <AuditPanel state={state} />}
+          {view === "exports" && <ExportsPanel state={state} />}
         </main>
       </div>
       <footer className="status-footer">

@@ -94,11 +94,19 @@ export async function findNativeProductionDependencies(
     }
 
     const packageJson = JSON.parse(await readFile(packageJsonPath, "utf8"));
+    const lifecycleScripts = Object.fromEntries(
+      ["preinstall", "install", "postinstall"].flatMap((name) =>
+        typeof packageJson.scripts?.[name] === "string"
+          ? [[name, packageJson.scripts[name]]]
+          : [],
+      ),
+    );
     const inspectedText = JSON.stringify({
       dependencies: packageJson.dependencies,
+      gypfile: packageJson.gypfile,
       name: packageJson.name,
       optionalDependencies: packageJson.optionalDependencies,
-      scripts: packageJson.scripts,
+      scripts: lifecycleScripts,
     });
     if (nativeMarker.test(inspectedText)) {
       findings.push(`${packagePath}: node-gyp/prebuild marker`);

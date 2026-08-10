@@ -2284,5 +2284,13 @@ function CustomCardDialog({
 }
 
 export function TabletApp(): React.JSX.Element {
-  return <Pairing />;
+  const state = useTabletConnection((value) => value.state);
+  return (
+    <>
+      {state?.info.demo && (
+        <div className="demo-banner">Mode démo — aucune donnée officielle</div>
+      )}
+      <Pairing />
+    </>
+  );
 }

@@ -19,6 +19,15 @@ import type { RulesProfile } from "@kcsl/shared";
 
 import { ApplicationStore, CommandError } from "./store.js";
 import { attachWebSocketServer } from "./websocket.js";
+import {
+  createCompetitorPdf,
+  createFffExport,
+  createNationalJson,
+  createRankingPdf,
+  createScoreSheetsPdf,
+  createXlsxExport,
+  createXmlFfeExport,
+} from "./exports.js";
 
 export type FrontendMode = "development" | "static" | "test";
 
@@ -183,6 +192,13 @@ export async function startServer(
   app.get("/api/competitions", requireLoopback, async (_request, response) => {
     response.status(200).json(await store.competitions());
   });
+  app.get("/api/audit", requireLoopback, async (_request, response) => {
+    if (!store.state) {
+      response.status(409).json({ error: "Aucune compétition n’est chargée." });
+      return;
+    }
+    response.status(200).json(await store.auditEvents());
+  });
   app.get("/api/qr", requireLoopback, (request, response) => {
     const lanIp = findLanIp();
     const url = `http://${lanIp}:${selectedPort}/j?code=${store.accessCode}`;
@@ -293,6 +309,106 @@ export async function startServer(
       }
     },
   );
+
+  const requireExportState = (response: Response) => {
+    if (store.state) return store.state;
+    response.status(409).json({ error: "Aucune compétition n’est chargée." });
+    return null;
+  };
+  app.get("/api/export/fff", (request, response) => {
+    const state = requireExportState(response);
+    if (!state) return;
+    const encoding = request.query["encoding"];
+    if (encoding !== "win" && encoding !== "utf8") {
+      response.status(400).json({ error: "Encodage .fff inconnu." });
+      return;
+    }
+    response
+      .status(200)
+      .type(encoding === "win" ? "text/plain" : "text/plain; charset=utf-8")
+      .set(
+        "Content-Disposition",
+        `attachment; filename="classement-${encoding}.fff"`,
+      )
+      .send(createFffExport(state, encoding));
+  });
+  app.get("/api/export/xml-ffe", (_request, response) => {
+    const state = requireExportState(response);
+    if (!state) return;
+    response
+      .status(200)
+      .type("application/xml")
+      .set("Content-Disposition", 'attachment; filename="classement-ffe.xml"')
+      .send(createXmlFfeExport(state));
+  });
+  app.get("/api/export/xlsx", async (_request, response, next) => {
+    const state = requireExportState(response);
+    if (!state) return;
+    try {
+      response
+        .status(200)
+        .type(
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        .set("Content-Disposition", 'attachment; filename="classement.xlsx"')
+        .send(await createXlsxExport(state));
+    } catch (error) {
+      next(error);
+    }
+  });
+  app.get("/api/export/pdf/ranking", (_request, response) => {
+    const state = requireExportState(response);
+    if (!state) return;
+    response
+      .status(200)
+      .type("application/pdf")
+      .set("Content-Disposition", 'attachment; filename="classement.pdf"')
+      .send(createRankingPdf(state));
+  });
+  app.get("/api/export/pdf/score-sheets", (_request, response) => {
+    const state = requireExportState(response);
+    if (!state) return;
+    response
+      .status(200)
+      .type("application/pdf")
+      .set(
+        "Content-Disposition",
+        'attachment; filename="feuilles-notation.pdf"',
+      )
+      .send(createScoreSheetsPdf(state));
+  });
+  app.get("/api/export/pdf/competitor/:id", (request, response) => {
+    const state = requireExportState(response);
+    if (!state) return;
+    const pdf = createCompetitorPdf(state, stringParam(request.params["id"]));
+    if (!pdf) {
+      response.status(404).json({ error: "Ce participant est introuvable." });
+      return;
+    }
+    response
+      .status(200)
+      .type("application/pdf")
+      .set(
+        "Content-Disposition",
+        'attachment; filename="fiche-competiteur.pdf"',
+      )
+      .send(pdf);
+  });
+  app.get("/api/export/pdf/:document", (_request, response) => {
+    response.status(404).json({ error: "Ce document PDF n’existe pas." });
+  });
+  app.get("/api/export/json-national", (_request, response) => {
+    const state = requireExportState(response);
+    if (!state) return;
+    response
+      .status(200)
+      .type("application/json")
+      .set(
+        "Content-Disposition",
+        'attachment; filename="classement-national.classement.json"',
+      )
+      .send(JSON.stringify(createNationalJson(state), null, 2));
+  });
 
   if (frontendMode === "development") {
     const { createServer: createViteServer } = await import("vite");

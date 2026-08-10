@@ -8,7 +8,9 @@ du président du jury et de l’écran public sur le réseau local de la salle.
 La table de marque couvre désormais la préparation et la conduite d’une compétition :
 profils de règlement, imports `.fff`/CSV, participants et équipes, ordres des deux
 passages kata, chrono autoritaire, sanctions soumises au président, corrections tracées
-et classement calculé depuis les feuilles validées.
+et classement calculé depuis les feuilles validées. Elle fournit aussi les exports FFE,
+Excel, PDF et JSON, un écran public projetable, le journal d’audit consultable et deux
+compétitions de démonstration déterministes pour former le jury.
 
 ## Prérequis
 
@@ -33,7 +35,8 @@ npm run dev
 
 La fenêtre Electron ouvre `http://127.0.0.1:8420/table`. Cliquez sur « Nouvelle
 compétition », renseignez l’épreuve, puis suivez la navigation Préparation → Conduite →
-Résultats. Si le port 8420 est occupé, le
+Résultats. L’écran de projection est disponible sur `http://127.0.0.1:8420/public` ;
+les exports et le journal se trouvent dans la navigation « Jour J ». Si le port 8420 est occupé, le
 serveur essaie successivement les ports 8421 à 8430. Les modifications du frontend sont
 rechargées par Vite ; celles du serveur ou de la coquille redémarrent Electron.
 

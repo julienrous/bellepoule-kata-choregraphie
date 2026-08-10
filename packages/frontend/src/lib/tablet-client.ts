@@ -130,6 +130,10 @@ function openSocket(
       set({ state: message.state });
       return;
     }
+    if (message.type === "RESET") {
+      set({ state: null });
+      return;
+    }
     if (message.type === "ACK") {
       const acknowledged = get().outbox.find(
         ({ cmdId }) => cmdId === message.cmdId,

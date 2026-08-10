@@ -36,6 +36,7 @@ export type TableCommand =
       level?: "regional" | "national";
       judgesCount?: number;
       presidentScores?: boolean;
+      exportMeta?: CompetitionState["info"]["exportMeta"];
     }
   | { kind: "ASSIGN_RULES_PROFILE"; profile: RulesProfile }
   | { kind: "IMPORT_COMPETITORS"; competitors: CompetitorInput[] }
@@ -95,7 +96,10 @@ export type TableCommand =
       passageId: string;
       patch: ScorePatch;
       reason: string;
-    };
+    }
+  | { kind: "PUBLISH_RESULT"; passageId: string }
+  | { kind: "START_DEMO"; mode: Mode; seed?: number }
+  | { kind: "EXIT_DEMO" };
 
 export type Command =
   | TableCommand
@@ -225,6 +229,7 @@ export type ServerMessage =
       accessCode?: string;
     }
   | { type: "STATE"; revision: number; state: CompetitionState }
+  | { type: "RESET"; revision: number }
   | { type: "ACK"; cmdId: string; revision: number }
   | { type: "ERROR"; cmdId?: string; code: ErrorCode; message: string }
   | { type: "PING"; serverTimeMs: number };

@@ -576,6 +576,37 @@ test("G5-E2E-01 produit le classement canonique Golf, Hotel, Beta, Alpha sur la 
     "Départage · 16,0 vs 15,0",
   );
 
+  const nationalResponse = await request.get("/api/export/json-national");
+  expect(nationalResponse.ok()).toBe(true);
+  const national = (await nationalResponse.json()) as {
+    resultats: Array<{
+      nom: string;
+      notes: {
+        nfj: number[];
+        nfj_eliminees: number[] | null;
+        moyenne_nfj: number;
+        penalites_totales: number;
+        bonification: number;
+        nfp: number;
+      };
+      departage: { critere: string; detail: string } | null;
+    }>;
+  };
+  const alphaNational = national.resultats.find(({ nom }) => nom === "ALPHA")!;
+  expect(alphaNational.notes.nfj).toHaveLength(7);
+  expect(alphaNational.notes.nfj_eliminees).toEqual([27.5, 20.9]);
+  expect(alphaNational.notes.moyenne_nfj).toBe(23.82);
+  expect(alphaNational.notes.penalites_totales).toBe(-2.5);
+  expect(alphaNational.notes.bonification).toBe(0.5);
+  expect(alphaNational.notes.nfp).toBe(21.82);
+  for (const name of ["GOLF", "HOTEL"])
+    expect(
+      national.resultats.find((entry) => entry.nom === name)?.departage,
+    ).toEqual({
+      critere: "componentScore:n1",
+      detail: "16,0 vs 15,0",
+    });
+
   table.close();
   president.close();
   judges.forEach((judge) => judge.close());

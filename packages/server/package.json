@@ -15,7 +15,11 @@
   },
   "dependencies": {
     "@kcsl/shared": "*",
+    "exceljs": "4.4.0",
     "express": "5.2.1",
+    "iconv-lite": "0.7.0",
+    "jspdf": "3.0.4",
+    "jspdf-autotable": "5.0.2",
     "ws": "8.21.3"
   }
 }
