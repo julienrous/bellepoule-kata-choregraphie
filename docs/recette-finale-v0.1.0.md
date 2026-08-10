@@ -4,13 +4,11 @@ Date : 10 août 2026 · Statut : **NO-GO — ne pas diffuser**
 
 ## 1. Verdict
 
-Le code candidat est **vert sur toute la recette automatisée**, G0 à G7 compris. La diffusion
-reste **NO-GO** tant que deux preuves externes manquent :
-
-1. le workflow `release.yml` doit être présent sur la branche par défaut et produire les quatre
-   artefacts depuis un même SHA CI ;
-2. ces artefacts doivent subir les essais matériels Windows/Linux, pare-feu NSIS, hors ligne
-   physique, routeur et six tablettes.
+Le code candidat est **vert sur toute la recette automatisée**, G0 à G7 compris. Le workflow
+`release.yml` a produit les quatre artefacts depuis le même SHA CI. La diffusion reste **NO-GO**
+tant que les essais matériels Windows/Linux, pare-feu NSIS, hors ligne physique, routeur et six
+tablettes ne sont pas signés, et tant que les risques de licence et de signature ne sont pas
+acceptés ou résolus.
 
 Les corrections de recette couvrent notamment : IP LAN du QR, journal durable et reprise de
 crash, validation réseau Zod, ordre strict des messages WebSocket, heartbeat, resynchronisation,
@@ -47,7 +45,7 @@ après son exécution (horodatage et données aléatoires de compétition).
 Le workflow de branche exécute installation, smoke dev, gate total, build packagé, smoke du
 répertoire packagé et scan des modules natifs sur Windows et Ubuntu.
 
-Le workflow de release présent sur cette branche prévoit bien :
+Le workflow de release de `main` produit bien :
 
 - Windows portable `.exe` ;
 - installateur NSIS `.exe` ;
@@ -57,28 +55,35 @@ Le workflow de release présent sur cette branche prévoit bien :
 Il vérifie la taille, scanne l'ASAR, lance le portable Windows et l'AppImage sous Xvfb, puis
 publie les fichiers avec `if-no-files-found: error`.
 
-Mais GitHub n'enregistre un workflow déclenchable manuellement que lorsqu'il existe sur la
-branche par défaut. Tant que cette branche candidate n'est pas intégrée, aucun run de release
-recevable ne peut être produit.
+Run candidat : [GitHub Actions 31412024122](https://github.com/julienrous/bellepoule-kata-choregraphie/actions/runs/31412024122),
+commit `8e027629b3eb2eeaab184d776d43caa555adea03`, conclusion `success` sur Windows et Ubuntu.
 
-Conclusion : **0 artefact CI de release disponible**, donc aucun des quatre fichiers réels n’a
-pu être téléchargé, haché ou exécuté. Les binaires locaux ne sont pas recevables comme preuve
-de ce point.
+| Fichier                                       |             Taille | SHA-256                                                            |
+| --------------------------------------------- | -----------------: | ------------------------------------------------------------------ |
+| `Kata-Choregraphie-SL-Portable-0.1.0-x64.exe` |  96 207 315 octets | `FDC0CD33BBFCAF7CB5ED415A517A3BF13982E8CFC8FA95E20163C978D6DE9322` |
+| `Kata-Choregraphie-SL-Setup-0.1.0-x64.exe`    |  96 420 356 octets | `C7D943C38F6699F5AC9BE86189CFB852B98C19EBCE869EAF86C1535E8FE08ECF` |
+| `Kata-Choregraphie-SL-0.1.0-x86_64.AppImage`  | 119 630 067 octets | `FEA13BACD79F845926E74DDC9584DCC8E8A72740E7A421574A5C9F45DD1C5C2C` |
+| `Kata-Choregraphie-SL-0.1.0-amd64.deb`        |  93 390 856 octets | `6A1361F6F5C8C9D422441B9EB9782D40EB92EDEBF2651FD0B30F02FC7E9578AC` |
 
-## 4. Diagnostic des binaires locaux — preuve secondaire uniquement
+Les quatre fichiers ont été téléchargés depuis ce run et hachés localement. La CI a réellement
+lancé le portable Windows et l’AppImage, puis contrôlé `/table`, `/api/health`, la fenêtre
+Electron, la taille et l’absence de module natif dans les deux ASAR. Le `.deb` et le NSIS ont été
+construits et publiés, mais pas installés par le workflow.
+
+## 4. Diagnostic des artefacts CI
 
 Windows 10/11 64 bits, compte `DESKTOP-D0B1VP2\julie` non administrateur :
 
-- portable local : démarrage réussi sans élévation ;
+- portable CI téléchargé : démarrage réussi sans élévation, jeton moyen
+  `S-1-16-8192` et `ELEVATED_ADMIN_TOKEN=False` ;
 - `/table` chargé ;
 - `/api/health` : 200, `ok:true`, port 8420 ;
 - QR : `http://192.168.1.10:8420/j`, conforme à la carte Ethernet de la route par défaut ;
-- auto-test : `reachable:true` sur la même URL LAN ;
-- aide réseau : texte français clair, Wi-Fi, profil privé, pare-feu, isolation AP et conseils
-  tablette ;
 - ASAR : aucun module natif ;
-- NSIS et portable produits localement au-dessus de 96 Mo ;
-- les deux exécutables locaux sont `NotSigned` selon `Get-AuthenticodeSignature`.
+- auto-test réel : `reachable:true` sur `http://192.168.1.10:8420/api/health` ;
+- page d’aide rendue et inspectée : même Wi-Fi, réseau privé, pare-feu, isolation AP et saisie
+  manuelle de l’URL ;
+- les deux exécutables CI sont `NotSigned` selon `Get-AuthenticodeSignature`.
 
 Le premier portable testé choisissait à tort `100.97.159.115`, adresse Tailscale. La sélection
 a été corrigée pour pénaliser les interfaces Tailscale/ZeroTier/WSL/Hyper-V/Docker/VMware/
@@ -89,12 +94,13 @@ Le script NSIS contient bien une commande `netsh advfirewall` entrante, profil p
 ports 8420 à 8430, suivie d’une suppression à la désinstallation. Elle n’a pas été exécutée avec
 élévation pendant cette recette ; sa présence statique ne prouve ni son succès ni son effet.
 
-Les paquets Linux n’existent pas dans la CI et n’ont pas été exécutés. WSL2 Ubuntu 26.04 est
-présent sur le poste, mais il ne remplace pas un test des artefacts CI demandés.
+L’AppImage CI a été exécutée sous Ubuntu/Xvfb et a ouvert le desktop en 6,4 s lors du run de
+preuve, puis a passé le run final. Le `.deb` CI reste à installer sur un hôte Linux réel ; WSL2
+ne remplace pas ce test matériel.
 
 ## 5. Hors ligne et trafic réseau
 
-Éléments prouvés sur le portable Windows local :
+Éléments prouvés sur le portable Windows CI téléchargé :
 
 - police Inter incluse dans l’ASAR ;
 - aucun `src`/`href` HTTP distant dans HTML/CSS/JS packagés ;
@@ -211,8 +217,7 @@ codes d'export sont réglés dans l'écran Exports de la compétition.
 
 ### Bloquants
 
-- Workflow de release non enregistré sur GitHub ; aucun binaire CI.
-- Aucun essai réel des quatre artefacts CI sur Windows et Linux.
+- Installation réelle du NSIS et du `.deb` non exécutée.
 - Pare-feu NSIS, coupure physique hors ligne et répétition six tablettes non exécutés.
 - Licence de `buffers@0.1.1` non établie.
 
@@ -225,13 +230,14 @@ codes d'export sont réglés dans l'écran Exports de la compétition.
 - Portable sans création automatique de règle pare-feu.
 - Glisser-déposer des ordres absent ; boutons ↑/↓ disponibles.
 - Captures de gate réécrites et non déterministes après une suite propre.
-- Icône Electron par défaut dans les paquets locaux.
+- Icône Electron par défaut dans les paquets CI.
 - Dépendances transitives anciennes/dépréciées ; aucun refactor ou upgrade de confort effectué.
 
 ## 12. Tag et décision de diffusion
 
-Le tag `v0.1.0` n’est pas encore créé : tant que `release.yml` n'est pas intégré à la branche
-par défaut, le tag ne produirait aucun binaire CI et donnerait un faux signal de diffusion. Les
+Le tag `v0.1.0` n’est pas encore créé. Le candidat CI est disponible et vert, mais le tag
+donnerait un faux signal de diffusion avant signature de la recette physique, installation
+NSIS/`.deb` et décision explicite sur la licence non déclarée et les exécutables non signés. Les
 notes de release sont prêtes dans `RELEASE-NOTES-v0.1.0.md` avec couverture et exclusions.
 
 ## 13. Check-list de répétition générale — routeur, six tablettes, vrais juges

@@ -1,7 +1,8 @@
 # Notes de release v0.1.0 — candidat de recette
 
 Statut de la recette du 10 août 2026 : **candidat automatisé vert, diffusion encore bloquée**.
-Le tag final `v0.1.0` ne sera créé qu'après production et essai des artefacts CI.
+Le tag final `v0.1.0` ne sera créé qu'après les essais matériels des artefacts CI et la décision
+explicite de diffusion.
 
 ## Couverture fonctionnelle du candidat
 
@@ -22,17 +23,14 @@ Le tag final `v0.1.0` ne sera créé qu'après production et essai des artefacts
 
 ## Non couvert ou non validé — bloquant avant diffusion
 
-- Le workflow GitHub `release.yml` n’est pas enregistré parce qu’il n’existe pas sur la
-  branche par défaut ; aucun artefact CI de release n’a donc été produit.
-- Les quatre artefacts CI réels n’ont pas pu être téléchargés ni testés.
 - Installateur NSIS et règle pare-feu non exécutés avec élévation sur un Windows de recette.
-- AppImage et `.deb` non exécutés sur un hôte Linux à partir des artefacts CI.
+- `.deb` non installé sur un hôte Linux réel ; AppImage CI exécutée avec succès sous Ubuntu.
 - Test hors ligne par coupure physique et observation réseau au démarrage non réalisé.
 - Répétition avec routeur dédié, six tablettes et vrais juges non réalisée.
 - Les 27 entrées de SPEC-RULES §8 sont des paramètres de règlement configurables par
   l'organisateur ou la FFE ; aucune validation de valeur par la FFE n'est attendue par le logiciel.
 - `buffers@0.1.1`, dépendance transitive, ne déclare aucune licence.
-- Les exécutables Windows locaux contrôlés ne sont pas signés numériquement.
+- Les deux exécutables Windows CI ne sont pas signés numériquement.
 
 ## Limitations connues
 
@@ -48,8 +46,7 @@ Le tag final `v0.1.0` ne sera créé qu'après production et essai des artefacts
 
 ## Avant de créer `v0.1.0`
 
-1. Mettre `release.yml` sur la branche par défaut, puis produire un candidat CI.
-2. Tester les quatre fichiers issus de ce même run sur Windows et Linux.
-3. Exécuter les essais physiques hors ligne, pare-feu et six tablettes.
-4. Résoudre ou accepter formellement les risques de licence et de signature.
-5. Obtenir la CI verte, puis seulement créer le tag final.
+1. Installer le NSIS et le `.deb` issus du run CI `31412024122` sur les hôtes cibles.
+2. Exécuter les essais physiques hors ligne, pare-feu et six tablettes.
+3. Résoudre ou accepter formellement les risques de licence et de signature.
+4. Signer la recette, puis seulement créer le tag final.
