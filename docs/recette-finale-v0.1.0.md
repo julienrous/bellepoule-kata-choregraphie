@@ -29,8 +29,18 @@ Exécution complète dans l'arbre candidat le 10 août 2026 :
 - 22 tests Playwright : PASS ;
 - aucun skip, `only`, `todo`, test désactivé ou timeout augmenté.
 
-Le détail G2 est dans [g2-report.md](gates/g2-report.md). La preuve depuis un second clone et un
-cache npm vierge est ajoutée après le commit candidat, avant publication de la branche.
+Preuve depuis un second clone :
+
+- dossier :
+  `C:\Users\julie\AppData\Local\Temp\bellepoule-kata-final-20260810-175328\repo` ;
+- commit `d8c0b77a491ac62c7676eee6ea7473af02506985`, état Git vide avant installation ;
+- cache npm dédié neuf et vide ; `npm ci --prefer-online` : 662 paquets, code 0 en 15,1 s ;
+- `npm run gate` : code 0 en 117,0 s, mêmes totaux 49 + 17 + 22 ;
+- `npm run check:test-integrity` : PASS.
+
+Le détail G2 est dans [g2-report.md](gates/g2-report.md). Les E2E réécrivent leurs captures
+réelles versionnées ; le clone est donc propre avant la recette, mais les PNG attendus changent
+après son exécution (horodatage et données aléatoires de compétition).
 
 ## 3. CI et artefacts
 
