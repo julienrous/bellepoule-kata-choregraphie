@@ -103,6 +103,12 @@ export type Command =
       passIndex: number;
       criterionId: string;
     }
+  | { kind: "UNDO_LAST_DEDUCTION"; passageId: string }
+  | {
+      kind: "REMOVE_DEDUCTION";
+      passageId: string;
+      deductionId: string;
+    }
   | {
       kind: "MARK_PASS_MISSED" | "UNMARK_PASS_MISSED";
       passageId: string;
@@ -127,6 +133,15 @@ export type Command =
       kind: "RESOLVE_PROPOSAL";
       proposalId: string;
       decision: "validated" | "rejected";
+    }
+  | {
+      kind: "ADD_CUSTOM_CARD";
+      entityId: string;
+      passageId: string | null;
+      card: "yellow" | "red" | "black";
+      customLabel: string;
+      value?: number;
+      count?: number;
     };
 
 export type ClientMessage =

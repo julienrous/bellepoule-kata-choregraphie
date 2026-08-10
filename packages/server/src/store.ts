@@ -13,7 +13,14 @@ import {
   type TimerState,
 } from "@kcsl/shared";
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 
 export class CommandError extends Error {
@@ -86,6 +93,7 @@ export class ApplicationStore {
   >();
   public readonly processedCommandIds = new Set<string>();
   public accessCode = "";
+  private applicationQueue: Promise<void> = Promise.resolve();
   private revision = 0;
 
   public constructor(public readonly dataDirectory: string) {}
@@ -109,7 +117,21 @@ export class ApplicationStore {
     return token;
   }
 
-  public async apply(
+  public apply(
+    command: Command,
+    context: { cmdId: string; role: Role; slotId: SlotId | null },
+  ): Promise<CompetitionState> {
+    const operation = this.applicationQueue.then(() =>
+      this.applyNow(command, context),
+    );
+    this.applicationQueue = operation.then(
+      () => undefined,
+      () => undefined,
+    );
+    return operation;
+  }
+
+  private async applyNow(
     command: Command,
     context: { cmdId: string; role: Role; slotId: SlotId | null },
   ): Promise<CompetitionState> {
@@ -124,12 +146,15 @@ export class ApplicationStore {
       ![
         "CLAIM_SLOT",
         "SUBMIT_DEDUCTION",
+        "UNDO_LAST_DEDUCTION",
+        "REMOVE_DEDUCTION",
         "MARK_PASS_MISSED",
         "UNMARK_PASS_MISSED",
         "SET_ENGAGEMENT_SCORE",
         "SET_CONNECTION_SCORE",
         "VALIDATE_SCORESHEET",
         "RESOLVE_PROPOSAL",
+        "ADD_CUSTOM_CARD",
       ].includes(command.kind)
     ) {
       throw new CommandError(
@@ -522,6 +547,14 @@ export class ApplicationStore {
         );
         if (!slot)
           throw new CommandError("UNKNOWN_TARGET", "Ce slot n’existe pas.");
+        if (
+          (context.role === "judge" && !command.slotId.startsWith("judge-")) ||
+          (context.role === "president" && command.slotId !== "president")
+        )
+          throw new CommandError(
+            "ROLE_FORBIDDEN",
+            "Cette place ne correspond pas au rôle de cette tablette.",
+          );
         if (slot.claimed && !command.force)
           throw new CommandError("SLOT_TAKEN", "Ce slot est déjà attribué.");
         slot.claimed = true;
@@ -531,6 +564,15 @@ export class ApplicationStore {
         return;
       }
       case "SUBMIT_DEDUCTION": {
+        const passage = this.scorePassage(
+          state,
+          context,
+          command.passageId,
+          "run1",
+        );
+        const cell = this.kataCell(state, command.cellId);
+        if (command.passIndex < 0 || command.passIndex >= cell.passCount)
+          throw new CommandError("OUT_OF_RANGE", "Cette passe n’existe pas.");
         const sheet = this.sheet(state, context.slotId, command.passageId);
         this.ensureDraft(sheet);
         const component = state.rulesProfile?.components.find(
@@ -540,20 +582,75 @@ export class ApplicationStore {
           component?.kind === "subtractive"
             ? component.deductions.find(({ id }) => id === command.criterionId)
             : undefined;
+        if (!definition)
+          throw new CommandError(
+            "UNKNOWN_TARGET",
+            "Ce critère de retrait n’existe pas.",
+          );
         sheet.deductions.push({
           id: randomUUID(),
           cellId: command.cellId,
           passIndex: command.passIndex,
           criterionId: command.criterionId,
-          value: definition?.value ?? 0,
+          value: definition.value,
           atMs: Date.now(),
         });
+        void passage;
+        return;
+      }
+      case "UNDO_LAST_DEDUCTION": {
+        this.scorePassage(state, context, command.passageId, "run1");
+        const sheet = this.sheet(state, context.slotId, command.passageId);
+        this.ensureDraft(sheet);
+        if (sheet.deductions.length === 0)
+          throw new CommandError(
+            "NOTHING_TO_UNDO",
+            "Aucun retrait ne peut être annulé.",
+          );
+        let latestIndex = 0;
+        for (let index = 1; index < sheet.deductions.length; index += 1) {
+          if (
+            sheet.deductions[index]!.atMs >= sheet.deductions[latestIndex]!.atMs
+          )
+            latestIndex = index;
+        }
+        sheet.deductions.splice(latestIndex, 1);
+        return;
+      }
+      case "REMOVE_DEDUCTION": {
+        this.scorePassage(state, context, command.passageId, "run1");
+        const sheet = this.sheet(state, context.slotId, command.passageId);
+        this.ensureDraft(sheet);
+        const index = sheet.deductions.findIndex(
+          ({ id }) => id === command.deductionId,
+        );
+        if (index === -1)
+          throw new CommandError("UNKNOWN_TARGET", "Ce retrait n’existe pas.");
+        sheet.deductions.splice(index, 1);
         return;
       }
       case "MARK_PASS_MISSED":
       case "UNMARK_PASS_MISSED": {
+        this.scorePassage(state, context, command.passageId, "run1");
+        const cell = this.kataCell(state, command.cellId);
+        if (command.passIndex < 0 || command.passIndex >= cell.passCount)
+          throw new CommandError("OUT_OF_RANGE", "Cette passe n’existe pas.");
         const sheet = this.sheet(state, context.slotId, command.passageId);
         this.ensureDraft(sheet);
+        const alreadyMarked = sheet.missedPasses.some(
+          ({ cellId, passIndex }) =>
+            cellId === command.cellId && passIndex === command.passIndex,
+        );
+        if (
+          (command.kind === "MARK_PASS_MISSED" && alreadyMarked) ||
+          (command.kind === "UNMARK_PASS_MISSED" && !alreadyMarked)
+        )
+          throw new CommandError(
+            "BAD_STATE",
+            command.kind === "MARK_PASS_MISSED"
+              ? "Cette passe est déjà marquée comme oubliée."
+              : "Cette passe n’est pas marquée comme oubliée.",
+          );
         sheet.missedPasses = sheet.missedPasses.filter(
           ({ cellId, passIndex }) =>
             cellId !== command.cellId || passIndex !== command.passIndex,
@@ -566,6 +663,40 @@ export class ApplicationStore {
         return;
       }
       case "SET_ENGAGEMENT_SCORE": {
+        this.scorePassage(state, context, command.passageId, "run2");
+        this.kataCell(state, command.cellId);
+        const component = state.rulesProfile?.components.find(
+          (candidate) =>
+            candidate.kind === "additiveGrid" && candidate.runId === "run2",
+        );
+        const criterion =
+          component?.kind === "additiveGrid"
+            ? component.criteria.find(({ id }) => id === command.criterionId)
+            : undefined;
+        if (!criterion)
+          throw new CommandError(
+            "UNKNOWN_TARGET",
+            "Ce critère d’engagement n’existe pas.",
+          );
+        const minimum =
+          criterion.input.kind === "levels"
+            ? Math.min(...criterion.input.levels.map(({ value }) => value))
+            : criterion.input.min;
+        const validStep =
+          criterion.input.kind !== "step" ||
+          Math.abs(
+            (command.value - minimum) / criterion.input.stepValue -
+              Math.round((command.value - minimum) / criterion.input.stepValue),
+          ) < 1e-9;
+        if (
+          command.value < minimum ||
+          command.value > criterion.max ||
+          !validStep
+        )
+          throw new CommandError(
+            "OUT_OF_RANGE",
+            "Cette valeur n’appartient pas à l’échelle.",
+          );
         const sheet = this.sheet(state, context.slotId, command.passageId);
         this.ensureDraft(sheet);
         sheet.engagement = sheet.engagement.filter(
@@ -580,6 +711,40 @@ export class ApplicationStore {
         return;
       }
       case "SET_CONNECTION_SCORE": {
+        const passage = this.scorePassage(
+          state,
+          context,
+          command.passageId,
+          "run2",
+        );
+        this.kataCell(state, command.cellId);
+        if (
+          !(state.declaredConnections[passage.entityId] ?? []).includes(
+            command.cellId,
+          )
+        )
+          throw new CommandError(
+            "BAD_STATE",
+            "Cette connexion n’a pas été déclarée.",
+          );
+        const component = state.rulesProfile?.components.find(
+          (candidate) =>
+            candidate.kind === "additiveGrid" && candidate.runId === "run2",
+        );
+        const levels =
+          component?.kind === "additiveGrid"
+            ? component.optionalCriteria.find(({ id }) => id === "connection")
+                ?.levels
+            : undefined;
+        const allowed =
+          levels?.map(({ value }) =>
+            value === null ? "not-evaluated" : value,
+          ) ?? [];
+        if (!allowed.includes(command.value))
+          throw new CommandError(
+            "OUT_OF_RANGE",
+            "Cette valeur de connexion est invalide.",
+          );
         const sheet = this.sheet(state, context.slotId, command.passageId);
         this.ensureDraft(sheet);
         sheet.connections = sheet.connections.filter(
@@ -592,7 +757,53 @@ export class ApplicationStore {
         return;
       }
       case "VALIDATE_SCORESHEET": {
+        const passage = this.scorePassage(state, context, command.passageId);
         const sheet = this.sheet(state, context.slotId, command.passageId);
+        this.ensureDraft(sheet);
+        if (passage.status !== "done")
+          throw new CommandError(
+            "BAD_STATE",
+            "Le passage doit être terminé avant de valider les notes.",
+          );
+        if (passage.run === "run2") {
+          const component = state.rulesProfile?.components.find(
+            (candidate) =>
+              candidate.kind === "additiveGrid" && candidate.runId === "run2",
+          );
+          const cells =
+            state.rulesProfile?.units.kind === "fixedCells"
+              ? state.rulesProfile.units.cells
+              : [];
+          const missing: string[] = [];
+          if (component?.kind === "additiveGrid") {
+            for (const cell of cells) {
+              const count = component.criteria.filter(
+                (criterion) =>
+                  !sheet.engagement.some(
+                    (entry) =>
+                      entry.cellId === cell.id &&
+                      entry.criterionId === criterion.id,
+                  ),
+              ).length;
+              if (count > 0)
+                missing.push(
+                  `${count} critère${count > 1 ? "s" : ""} non renseigné${count > 1 ? "s" : ""} en ${cell.label.toLowerCase()}`,
+                );
+            }
+          }
+          const missingConnections = (
+            state.declaredConnections[passage.entityId] ?? []
+          ).filter(
+            (cellId) =>
+              !sheet.connections.some((entry) => entry.cellId === cellId),
+          );
+          if (missingConnections.length > 0)
+            missing.push(
+              `${missingConnections.length} connexion${missingConnections.length > 1 ? "s" : ""} non renseignée${missingConnections.length > 1 ? "s" : ""}`,
+            );
+          if (missing.length > 0)
+            throw new CommandError("SHEET_INCOMPLETE", missing.join(" ; "));
+        }
         sheet.status = "validated";
         sheet.validatedAtMs = Date.now();
         return;
@@ -611,6 +822,14 @@ export class ApplicationStore {
             "UNKNOWN_TARGET",
             "Cette proposition est introuvable.",
           );
+        if (
+          proposal.status !== "proposed" &&
+          proposal.status !== "awaiting-president"
+        )
+          throw new CommandError(
+            "BAD_STATE",
+            "Cette proposition a déjà été résolue.",
+          );
         proposal.status = command.decision;
         proposal.resolvedAtMs = Date.now();
         if (command.decision === "validated" && proposal.card === "black") {
@@ -620,6 +839,80 @@ export class ApplicationStore {
               : state.teams.find(({ id }) => id === proposal.entityId);
           if (entity) entity.status = "eliminated";
         }
+        return;
+      }
+      case "ADD_CUSTOM_CARD": {
+        if (context.role !== "president" || context.slotId !== "president")
+          throw new CommandError(
+            "ROLE_FORBIDDEN",
+            "Seul le président peut ajouter un carton personnalisé.",
+          );
+        const entity =
+          state.info.mode === "kata"
+            ? state.competitors.find(({ id }) => id === command.entityId)
+            : state.teams.find(({ id }) => id === command.entityId);
+        if (!entity)
+          throw new CommandError(
+            "UNKNOWN_TARGET",
+            "Ce participant est introuvable.",
+          );
+        if (command.passageId !== null) {
+          const passage = this.passage(state, command.passageId);
+          if (passage.entityId !== command.entityId)
+            throw new CommandError(
+              "BAD_STATE",
+              "Ce passage ne correspond pas au participant.",
+            );
+        }
+        if (!command.customLabel.trim())
+          throw new CommandError(
+            "BAD_STATE",
+            "Le libellé du carton est obligatoire.",
+          );
+        if ((command.count ?? 1) < 1)
+          throw new CommandError(
+            "OUT_OF_RANGE",
+            "Le nombre de cartons doit être positif.",
+          );
+        if (
+          command.card !== "black" &&
+          (command.value === undefined || command.value >= 0)
+        )
+          throw new CommandError(
+            "OUT_OF_RANGE",
+            "La valeur du carton doit être négative.",
+          );
+        const matchingCards =
+          state.rulesProfile?.cards.filter(
+            ({ color, enabled }) => color === command.card && enabled,
+          ) ?? [];
+        const requiresVote =
+          state.rulesProfile?.vote.votedEvents.includes("cards") === true &&
+          matchingCards.some(
+            ({ id, requiresVote }) =>
+              requiresVote &&
+              !state.rulesProfile!.vote.exemptCardIds.includes(id),
+          );
+        const status = requiresVote ? "proposed" : "validated";
+        state.penalties.push({
+          id: randomUUID(),
+          kind: "card",
+          card: command.card,
+          penaltyId: null,
+          entityId: command.entityId,
+          passageId: command.passageId,
+          reasonCode: null,
+          customLabel: command.customLabel.trim(),
+          customValue: command.card === "black" ? null : command.value!,
+          count: command.count ?? 1,
+          status,
+          origin: "president",
+          proposedAtMs: Date.now(),
+          resolvedAtMs: status === "validated" ? Date.now() : null,
+          note: null,
+        });
+        if (status === "validated" && command.card === "black")
+          entity.status = "eliminated";
         return;
       }
     }
@@ -711,6 +1004,54 @@ export class ApplicationStore {
     return passage;
   }
 
+  private scorePassage(
+    state: CompetitionState,
+    context: { role: Role; slotId: SlotId | null },
+    passageId: string,
+    run?: "run1" | "run2",
+  ) {
+    if (
+      (context.role !== "judge" ||
+        context.slotId?.startsWith("judge-") !== true) &&
+      !(
+        context.role === "president" &&
+        context.slotId === "president" &&
+        state.info.presidentScores
+      )
+    )
+      throw new CommandError(
+        "ROLE_FORBIDDEN",
+        "Ce rôle ne tient pas de feuille de notation.",
+      );
+    const passage = this.passage(state, passageId);
+    if (passage.status === "pending")
+      throw new CommandError(
+        "BAD_STATE",
+        "Ce passage n’a pas encore été lancé.",
+      );
+    if (
+      state.info.mode !== "kata" ||
+      (run !== undefined && passage.run !== run)
+    )
+      throw new CommandError(
+        "WRONG_MODE",
+        "Cette saisie ne correspond pas au passage.",
+      );
+    return passage;
+  }
+
+  private kataCell(state: CompetitionState, cellId: string) {
+    if (state.rulesProfile?.units.kind !== "fixedCells")
+      throw new CommandError(
+        "WRONG_MODE",
+        "Le règlement ne contient pas de cellules kata.",
+      );
+    const cell = state.rulesProfile.units.cells.find(({ id }) => id === cellId);
+    if (!cell)
+      throw new CommandError("UNKNOWN_TARGET", "Cette cellule n’existe pas.");
+    return cell;
+  }
+
   private sheet(
     state: CompetitionState,
     slotId: SlotId | null,
@@ -746,6 +1087,9 @@ export class ApplicationStore {
     state: CompetitionState,
   ): void {
     if (patch.op === "ADD_DEDUCTION") {
+      const cell = this.kataCell(state, patch.cellId);
+      if (patch.passIndex < 0 || patch.passIndex >= cell.passCount)
+        throw new CommandError("OUT_OF_RANGE", "Cette passe n’existe pas.");
       const component = state.rulesProfile?.components.find(
         (candidate) => candidate.kind === "subtractive",
       );
@@ -753,19 +1097,49 @@ export class ApplicationStore {
         component?.kind === "subtractive"
           ? component.deductions.find(({ id }) => id === patch.criterionId)
           : undefined;
+      if (!definition)
+        throw new CommandError(
+          "UNKNOWN_TARGET",
+          "Ce critère de retrait n’existe pas.",
+        );
       sheet.deductions.push({
         id: randomUUID(),
         cellId: patch.cellId,
         passIndex: patch.passIndex,
         criterionId: patch.criterionId,
-        value: definition?.value ?? 0,
+        value: definition.value,
         atMs: Date.now(),
       });
     } else if (patch.op === "REMOVE_DEDUCTION") {
+      if (!sheet.deductions.some(({ id }) => id === patch.deductionId))
+        throw new CommandError("UNKNOWN_TARGET", "Ce retrait n’existe pas.");
       sheet.deductions = sheet.deductions.filter(
         ({ id }) => id !== patch.deductionId,
       );
     } else if (patch.op === "SET_ENGAGEMENT") {
+      this.kataCell(state, patch.cellId);
+      const component = state.rulesProfile?.components.find(
+        (candidate) =>
+          candidate.kind === "additiveGrid" && candidate.runId === "run2",
+      );
+      const criterion =
+        component?.kind === "additiveGrid"
+          ? component.criteria.find(({ id }) => id === patch.criterionId)
+          : undefined;
+      if (!criterion)
+        throw new CommandError(
+          "UNKNOWN_TARGET",
+          "Ce critère d’engagement n’existe pas.",
+        );
+      const minimum =
+        criterion.input.kind === "levels"
+          ? Math.min(...criterion.input.levels.map(({ value }) => value))
+          : criterion.input.min;
+      if (patch.value < minimum || patch.value > criterion.max)
+        throw new CommandError(
+          "OUT_OF_RANGE",
+          "Cette valeur n’appartient pas à l’échelle.",
+        );
       sheet.engagement = sheet.engagement.filter(
         ({ cellId, criterionId }) =>
           cellId !== patch.cellId || criterionId !== patch.criterionId,
@@ -775,6 +1149,25 @@ export class ApplicationStore {
         criterionId: patch.criterionId,
         value: patch.value,
       });
+    } else if (patch.op === "SET_PASS_MISSED") {
+      const cell = this.kataCell(state, patch.cellId);
+      if (patch.passIndex < 0 || patch.passIndex >= cell.passCount)
+        throw new CommandError("OUT_OF_RANGE", "Cette passe n’existe pas.");
+      sheet.missedPasses = sheet.missedPasses.filter(
+        ({ cellId, passIndex }) =>
+          cellId !== patch.cellId || passIndex !== patch.passIndex,
+      );
+      if (patch.missed)
+        sheet.missedPasses.push({
+          cellId: patch.cellId,
+          passIndex: patch.passIndex,
+        });
+    } else if (patch.op === "SET_CONNECTION") {
+      this.kataCell(state, patch.cellId);
+      sheet.connections = sheet.connections.filter(
+        ({ cellId }) => cellId !== patch.cellId,
+      );
+      sheet.connections.push({ cellId: patch.cellId, value: patch.value });
     }
   }
 
@@ -805,9 +1198,26 @@ export class ApplicationStore {
   }
 
   private async atomicJson(path: string, value: unknown): Promise<void> {
-    const temporary = `${path}.tmp`;
+    const temporary = `${path}.${randomUUID()}.tmp`;
     await writeFile(temporary, JSON.stringify(value, null, 2), "utf8");
-    await rename(temporary, path);
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        await rename(temporary, path);
+        return;
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (
+          attempt >= 4 ||
+          (code !== "EPERM" && code !== "EACCES" && code !== "EBUSY")
+        ) {
+          await rm(temporary, { force: true }).catch(() => undefined);
+          throw error;
+        }
+        await new Promise((resolveRetry) =>
+          setTimeout(resolveRetry, 10 * (attempt + 1)),
+        );
+      }
+    }
   }
 
   private async persistCompetition(): Promise<void> {

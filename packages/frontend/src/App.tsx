@@ -1,6 +1,7 @@
 import { APP_NAME } from "@kcsl/shared/app";
 
 import { TableApp } from "./TableApp";
+import { TabletApp } from "./TabletApp";
 
 const surfaceLabels: Record<string, string> = {
   "/j": "Juge",
@@ -13,6 +14,9 @@ const surfaceLabels: Record<string, string> = {
 export function App(): React.JSX.Element {
   if (window.location.pathname === "/table") {
     return <TableApp />;
+  }
+  if (["/j", "/judge", "/president"].includes(window.location.pathname)) {
+    return <TabletApp />;
   }
   const surfaceLabel =
     surfaceLabels[window.location.pathname] ?? "Table de marque";

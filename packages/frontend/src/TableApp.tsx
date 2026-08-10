@@ -1391,9 +1391,11 @@ function PenaltyPanel({
               <span className={`card-dot ${penalty.card ?? "fixed"}`} />
               <div>
                 <strong>
-                  {penalty.penaltyId
-                    ? fixed.find(({ id }) => id === penalty.penaltyId)?.label
-                    : cards.find(({ id }) => id === penalty.reasonCode)?.label}
+                  {penalty.customLabel ??
+                    (penalty.penaltyId
+                      ? fixed.find(({ id }) => id === penalty.penaltyId)?.label
+                      : cards.find(({ id }) => id === penalty.reasonCode)
+                          ?.label)}
                 </strong>
                 <small>
                   {penalty.status === "proposed"
@@ -1555,32 +1557,53 @@ function CorrectionEditor({
   const [cellId, setCellId] = useState("");
   const [criterionId, setCriterionId] = useState("");
   const [passIndex, setPassIndex] = useState(0);
+  const [scoreValue, setScoreValue] = useState(0);
   const [reason, setReason] = useState("");
   const cells =
     state.rulesProfile?.units.kind === "fixedCells"
       ? state.rulesProfile.units.cells
       : [];
-  const component = state.rulesProfile?.components.find(
+  const technicalComponent = state.rulesProfile?.components.find(
     (candidate) => candidate.kind === "subtractive",
   );
-  const criteria =
-    component?.kind === "subtractive" ? component.deductions : [];
+  const engagementComponent = state.rulesProfile?.components.find(
+    (candidate) =>
+      candidate.kind === "additiveGrid" && candidate.runId === "run2",
+  );
+  const selectedSheet = validated.find(
+    (candidate) =>
+      `${candidate.judgeSlotId}|${candidate.passageId}` === sheetKey,
+  );
+  const selectedPassage = state.passages.find(
+    ({ id }) => id === selectedSheet?.passageId,
+  );
+  const isEngagement = selectedPassage?.run === "run2";
+  const criteria = isEngagement
+    ? engagementComponent?.kind === "additiveGrid"
+      ? engagementComponent.criteria
+      : []
+    : technicalComponent?.kind === "subtractive"
+      ? technicalComponent.deductions
+      : [];
   async function correct(): Promise<void> {
-    const sheet = validated.find(
-      (candidate) =>
-        `${candidate.judgeSlotId}|${candidate.passageId}` === sheetKey,
-    );
-    if (!sheet || !cellId || !criterionId || !reason.trim()) return;
+    if (!selectedSheet || !cellId || !criterionId || !reason.trim()) return;
     await send({
       kind: "CORRECT_SCORE",
-      judgeSlotId: sheet.judgeSlotId,
-      passageId: sheet.passageId,
-      patch: {
-        op: "ADD_DEDUCTION",
-        cellId,
-        passIndex,
-        criterionId,
-      },
+      judgeSlotId: selectedSheet.judgeSlotId,
+      passageId: selectedSheet.passageId,
+      patch: isEngagement
+        ? {
+            op: "SET_ENGAGEMENT",
+            cellId,
+            criterionId,
+            value: scoreValue,
+          }
+        : {
+            op: "ADD_DEDUCTION",
+            cellId,
+            passIndex,
+            criterionId,
+          },
       reason,
     });
     setReason("");
@@ -1601,7 +1624,11 @@ function CorrectionEditor({
           <Field label="Feuille">
             <select
               value={sheetKey}
-              onChange={(event) => setSheetKey(event.target.value)}
+              onChange={(event) => {
+                setSheetKey(event.target.value);
+                setCellId("");
+                setCriterionId("");
+              }}
             >
               <option value="">Choisir une feuille…</option>
               {validated.map((sheet) => {
@@ -1633,15 +1660,21 @@ function CorrectionEditor({
               ))}
             </select>
           </Field>
-          <Field label="Passe">
-            <input
-              type="number"
-              min="1"
-              value={passIndex + 1}
-              onChange={(event) => setPassIndex(Number(event.target.value) - 1)}
-            />
-          </Field>
-          <Field label="Critère à ajouter">
+          {!isEngagement && (
+            <Field label="Passe">
+              <input
+                type="number"
+                min="1"
+                value={passIndex + 1}
+                onChange={(event) =>
+                  setPassIndex(Number(event.target.value) - 1)
+                }
+              />
+            </Field>
+          )}
+          <Field
+            label={isEngagement ? "Critère à corriger" : "Critère à ajouter"}
+          >
             <select
               value={criterionId}
               onChange={(event) => setCriterionId(event.target.value)}
@@ -1654,6 +1687,17 @@ function CorrectionEditor({
               ))}
             </select>
           </Field>
+          {isEngagement && (
+            <Field label="Nouvelle valeur">
+              <input
+                type="number"
+                min="0"
+                step="0.25"
+                value={scoreValue}
+                onChange={(event) => setScoreValue(Number(event.target.value))}
+              />
+            </Field>
+          )}
           <Field label="Motif obligatoire">
             <input
               value={reason}
@@ -1814,10 +1858,26 @@ function AppShell({ state }: { state: CompetitionState }): React.JSX.Element {
       </div>
       <footer className="status-footer">
         <span>Serveur local · port {window.location.port || "8420"}</span>
-        <span>
-          {state.slots.filter(({ connected }) => connected).length} clients du
-          jury connectés
-        </span>
+        <div className="jury-presence" aria-label="Présence du jury">
+          {state.slots.map((slot) => (
+            <span
+              className={
+                slot.connected
+                  ? "presence-chip online"
+                  : "presence-chip offline"
+              }
+              key={slot.slotId}
+            >
+              <i />
+              {slot.slotId === "president"
+                ? "Président"
+                : `Juge ${slot.slotId.split("-")[1]}`}
+              {slot.displayName && slot.displayName !== slot.slotId
+                ? ` · ${slot.displayName}`
+                : ""}
+            </span>
+          ))}
+        </div>
         <span>Révision {state.revision}</span>
       </footer>
     </div>

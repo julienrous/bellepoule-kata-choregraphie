@@ -32,6 +32,14 @@ function errorMessage(error: unknown, cmdId?: string): ServerMessage {
       message: error.message,
     };
   }
+  if (error instanceof Error) {
+    return {
+      type: "ERROR",
+      ...(cmdId === undefined ? {} : { cmdId }),
+      code: "PERSIST_FAILED",
+      message: "L’enregistrement de l’action a échoué. Réessayez.",
+    };
+  }
   return {
     type: "ERROR",
     ...(cmdId === undefined ? {} : { cmdId }),
@@ -111,6 +119,15 @@ export function attachWebSocketServer(
             });
             return;
           }
+          if (binding && binding.role !== message.role) {
+            send(socket, {
+              type: "ERROR",
+              code: "INVALID_TOKEN",
+              message:
+                "La session de cette tablette ne correspond pas à ce rôle.",
+            });
+            return;
+          }
           if (
             (message.role === "judge" || message.role === "president") &&
             !binding
@@ -145,6 +162,16 @@ export function attachWebSocketServer(
               ? { accessCode: store.accessCode }
               : {}),
           });
+          if (context.slotId && store.state) {
+            const slot = store.state.slots.find(
+              ({ slotId }) => slotId === context.slotId,
+            );
+            if (slot) {
+              slot.connected = true;
+              slot.lastSeenMs = Date.now();
+              broadcast();
+            }
+          }
           return;
         }
 
@@ -179,12 +206,39 @@ export function attachWebSocketServer(
         }
 
         try {
+          const claimedSlot =
+            message.cmd.kind === "CLAIM_SLOT" ? message.cmd.slotId : null;
+          const revoked =
+            message.cmd.kind === "CLAIM_SLOT" && message.cmd.force
+              ? [...contexts.entries()].filter(
+                  ([otherSocket, other]) =>
+                    otherSocket !== socket && other.slotId === claimedSlot,
+                )
+              : [];
           const state = await store.apply(message.cmd, {
             cmdId: message.cmdId,
             role: context.role,
             slotId: context.slotId,
           });
           if (message.cmd.kind === "CLAIM_SLOT" && context.token) {
+            if (message.cmd.force) {
+              for (const [otherSocket, other] of revoked) {
+                if (other.token) store.tokens.delete(other.token);
+                send(otherSocket, {
+                  type: "ERROR",
+                  code: "SLOT_REVOKED",
+                  message: "Cette place a été reprise sur une autre tablette.",
+                });
+                otherSocket.close(4001, "SLOT_REVOKED");
+              }
+              for (const [existingToken, existingBinding] of store.tokens) {
+                if (
+                  existingToken !== context.token &&
+                  existingBinding.slotId === message.cmd.slotId
+                )
+                  store.tokens.delete(existingToken);
+              }
+            }
             context.slotId = message.cmd.slotId;
             store.tokens.set(context.token, {
               role: context.role,
@@ -206,13 +260,19 @@ export function attachWebSocketServer(
     socket.on("close", () => {
       const closed = contexts.get(socket);
       contexts.delete(socket);
-      if (closed?.slotId && store.state) {
+      const slotStillConnected = closed?.slotId
+        ? [...contexts.values()].some(
+            (candidate) => candidate.slotId === closed.slotId,
+          )
+        : false;
+      if (closed?.slotId && store.state && !slotStillConnected) {
         const slot = store.state.slots.find(
           ({ slotId }) => slotId === closed.slotId,
         );
         if (slot) {
           slot.connected = false;
           slot.lastSeenMs = Date.now();
+          broadcast();
         }
       }
     });
