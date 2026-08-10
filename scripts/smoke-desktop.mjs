@@ -152,28 +152,51 @@ async function waitForDesktop() {
 }
 
 async function stopProcessTree() {
-  if (child.exitCode !== null || child.pid === undefined) {
-    return;
+  if (child.exitCode === null && child.pid !== undefined) {
+    if (process.platform === "win32") {
+      await execFileAsync("taskkill", [
+        "/PID",
+        String(child.pid),
+        "/T",
+        "/F",
+      ]).catch(() => undefined);
+    } else {
+      try {
+        process.kill(-child.pid, "SIGTERM");
+      } catch (error) {
+        if (error.code !== "ESRCH") throw error;
+      }
+      const exited = await Promise.race([
+        once(child, "exit").then(() => true),
+        new Promise((resolveWait) => {
+          const timer = setTimeout(() => resolveWait(false), 3_000);
+          timer.unref();
+        }),
+      ]);
+      if (!exited) {
+        try {
+          process.kill(-child.pid, "SIGKILL");
+        } catch (error) {
+          if (error.code !== "ESRCH") throw error;
+        }
+      }
+    }
   }
 
-  if (process.platform === "win32") {
-    await execFileAsync("taskkill", [
-      "/PID",
-      String(child.pid),
-      "/T",
-      "/F",
-    ]).catch(() => undefined);
-    return;
-  }
+  child.stdout.destroy();
+  child.stderr.destroy();
+  child.unref();
+}
 
-  process.kill(-child.pid, "SIGTERM");
-  const exited = await Promise.race([
-    once(child, "exit").then(() => true),
-    new Promise((resolveWait) => setTimeout(() => resolveWait(false), 3_000)),
+async function closeBrowserConnection() {
+  if (browser === undefined) return;
+  await Promise.race([
+    browser.close().catch(() => undefined),
+    new Promise((resolveWait) => {
+      const timer = setTimeout(resolveWait, 3_000);
+      timer.unref();
+    }),
   ]);
-  if (!exited) {
-    process.kill(-child.pid, "SIGKILL");
-  }
 }
 
 try {
@@ -217,6 +240,6 @@ try {
   console.error(standardError);
   throw error;
 } finally {
-  await browser?.close();
   await stopProcessTree();
+  await closeBrowserConnection();
 }
