@@ -4,80 +4,52 @@ Date : 10 août 2026 · Statut : **NO-GO — ne pas diffuser**
 
 ## 1. Verdict
 
-Le candidat ne peut pas être étiqueté `v0.1.0` ni diffusé. Trois blocages suffisent à ce
-verdict :
+Le code candidat est **vert sur toute la recette automatisée**, G0 à G7 compris. La diffusion
+reste **NO-GO** tant que deux preuves externes manquent :
 
-1. le gate G2 normatif n’existe pas dans la suite exécutée et plusieurs exigences G2 sont
-   absentes du code ;
-2. GitHub n’enregistre pas le workflow `release.yml`, absent de la branche par défaut, donc la
-   CI ne produit actuellement aucun binaire de release ;
-3. les essais matériels exigés — quatre artefacts CI, Windows/Linux, pare-feu NSIS, coupure
-   physique d’internet, routeur et six tablettes — ne peuvent pas être déclarés passés.
+1. le workflow `release.yml` doit être présent sur la branche par défaut et produire les quatre
+   artefacts depuis un même SHA CI ;
+2. ces artefacts doivent subir les essais matériels Windows/Linux, pare-feu NSIS, hors ligne
+   physique, routeur et six tablettes.
 
-Deux défauts de sûreté découverts pendant la recette ont été corrigés : mauvaise IP du QR en
-présence de Tailscale et perte possible d’une saisie si le processus mourait entre journal et
-snapshot. Ces corrections sont couvertes par des tests, mais ne lèvent pas les blocages G2/CI.
+Les corrections de recette couvrent notamment : IP LAN du QR, journal durable et reprise de
+crash, validation réseau Zod, ordre strict des messages WebSocket, heartbeat, resynchronisation,
+déduplication bornée, outboxes tablette/table, édition des paramètres de règlement et codes
+d'export configurables.
 
-## 2. Régression depuis un clone propre
+## 2. Régression automatisée
 
-Clone de départ :
-`C:\Users\julie\AppData\Local\Temp\bellepoule-kata-recette-v0.1.0-20260810-155352\repo`
-au commit `f0e40457ac8ec5dcca2d605e6aaee6b500276e60`.
+Exécution complète dans l'arbre candidat le 10 août 2026 :
 
-- Clone distant neuf, état Git vide avant installation.
-- Cache npm dédié neuf : 0 entrée avant `npm ci`.
-- Node `22.23.2`, npm `10.9.8`.
-- `npm ci --cache <cache-vierge> --prefer-online` : 662 paquets, code 0.
-- `npm run gate` : code 0 en 115,4 s.
-- 12 fichiers / 46 tests unitaires passés.
-- 1 fichier / 2 tests de contrat passés.
-- 22 tests Playwright passés.
-- `npm run check:test-integrity` passé : aucun only, skip, todo ou fixme.
-- Aucun délai de test ni timeout produit n’a été augmenté.
+- `npm run gate` : code 0 en 99,6 s ;
+- lint ESLint et format Prettier : PASS ;
+- typecheck des quatre workspaces : PASS ;
+- 12 fichiers / 49 tests unitaires : PASS ;
+- 10 fichiers / 17 contrats, dont G2-PS-01 à G2-PS-08 : PASS ;
+- 22 tests Playwright : PASS ;
+- aucun skip, `only`, `todo`, test désactivé ou timeout augmenté.
 
-Après les deux corrections ciblées, la suite cumulée a été rejouée dans l’arbre de travail :
-12 fichiers / 48 tests unitaires, 2 contrats et 22 e2e passés en 173,4 s. Le scénario de crash
-étendu reste sous son délai existant de 45 s.
-
-### Réserve bloquante sur la formule « G0→G7 »
-
-`npm run gate` passe tous les tests présents, mais ne rejoue pas le gate G2 décrit par
-TESTPLAN.md :
-
-- `docs/gates/g2-report.md` est absent ;
-- aucun test `G2-PS-01` à `G2-PS-08` ;
-- aucun test `G2-SRV-01` à `G2-SRV-21` ;
-- les deux contrats existants portent le préfixe G3 ;
-- le rapport G3 reconnaît explicitement que G2 n’est pas exhaustif.
-
-L’inspection confirme notamment : messages WebSocket non validés par Zod, ensemble de cmdId
-non borné à 2 000, absence d’expiration heartbeat, `RESYNC` diffusé à tous, absence de rotation
-des snapshots et absence de rejeu autoritaire du journal. Un gate vert ne peut donc pas être
-présenté comme une preuve totale G0→G7.
-
-Autre effet observé : le gate lancé dans le clone propre réécrit dix PNG versionnés des rapports
-G3 à G7. Le résultat reste vert, mais le clone n’est plus propre après exécution ; les captures
-ne sont pas déterministes octet pour octet.
+Le détail G2 est dans [g2-report.md](gates/g2-report.md). La preuve depuis un second clone et un
+cache npm vierge est ajoutée après le commit candidat, avant publication de la branche.
 
 ## 3. CI et artefacts
 
-### CI de branche
+Le workflow de branche exécute installation, smoke dev, gate total, build packagé, smoke du
+répertoire packagé et scan des modules natifs sur Windows et Ubuntu.
 
-Le run CI `31392060463` est vert sur Windows et Ubuntu au commit de code `2c84bdd`. Le commit
-suivant `f0e4045` ne modifie que le rapport G7 et porte `[skip ci]`.
-
-### Workflow de release
-
-Le fichier de branche prévoit bien :
+Le workflow de release présent sur cette branche prévoit bien :
 
 - Windows portable `.exe` ;
 - installateur NSIS `.exe` ;
 - Linux AppImage ;
 - Linux `.deb`.
 
-Mais GitHub ne liste que le workflow `CI`. Un essai par tag candidat n’a déclenché aucun run :
-`release.yml` n’est pas enregistré car il n’existe pas sur la branche par défaut. Le tag
-temporaire a été supprimé localement et à distance immédiatement après ce constat.
+Il vérifie la taille, scanne l'ASAR, lance le portable Windows et l'AppImage sous Xvfb, puis
+publie les fichiers avec `if-no-files-found: error`.
+
+Mais GitHub n'enregistre un workflow déclenchable manuellement que lorsqu'il existe sur la
+branche par défaut. Tant que cette branche candidate n'est pas intégrée, aucun run de release
+recevable ne peut être produit.
 
 Conclusion : **0 artefact CI de release disponible**, donc aucun des quatre fichiers réels n’a
 pu être téléchargé, haché ou exécuté. Les binaires locaux ne sont pas recevables comme preuve
@@ -135,13 +107,12 @@ Le scénario automatisé tue réellement le serveur par `SIGKILL` à trois momen
 3. après acquittement et snapshot d’une troisième saisie.
 
 Après chaque relance, l’outbox revient à zéro. Après la troisième, les trois retraits sont
-présents et la table affiche **Reprendre la compétition en cours**. Le serveur utilise désormais
-`appendFile(..., { flush:true })`, ne déduplique plus une commande dont la révision dépasse le
-snapshot chargé et purge les `.tmp` UUID orphelins au démarrage.
+présents et la table affiche **Reprendre la compétition en cours**. Chaque commande acceptée est
+journalisée avec l'état résultant et synchronisée avant l'ACK ; un snapshot absent, ancien ou
+corrompu est reconstruit depuis la dernière ligne complète. Les `.tmp` orphelins sont purgés.
 
-Limite : cela prouve la survie des saisies tablette couvertes. Cela ne remplace pas les crash
-points exhaustifs PS-8, la rotation des sauvegardes, le rejeu complet du WAL ni un test de panne
-électrique.
+PS-8 rejoue en plus le crash déterministe `mid-snapshot-before-rename`. Limite : ces preuves ne
+remplacent pas une panne électrique matérielle réelle.
 
 ## 7. Dépendances et licences
 
@@ -187,9 +158,14 @@ déconnectée, aide réseau, crash/reprise, exports et dossier de sauvegarde. Qu
 | SI-018 | Une carte à effet formule garde l’id et la famille de vote de la carte.                                                      |
 | SI-019 | Seconde sanction temporelle non rejetée pour le même entité/passage/motif refusée.                                           |
 
-## 10. Paramètres SPEC-RULES §8 encore [À CONFIRMER FFE]
+## 10. Paramètres configurables de SPEC-RULES §8
 
-Les 27 entrées du registre restent non confirmées ; aucune confirmation FFE n’est documentée.
+Les 27 entrées du registre sont des paramètres appartenant à l'organisateur ou à la FFE. Elles
+ne sont pas en attente d'une validation FFE. Leur valeur initiale reste documentée afin que
+chaque règlement exporté soit explicable et reproductible. Le dépôt ne contient plus aucun
+marqueur de valeur en attente de confirmation FFE. L'éditeur expose catégories, cellules/passes,
+critères/échelles/points, pondérations, durées, jury, votes, sanctions, bonus et départages ; les
+codes d'export sont réglés dans l'écran Exports de la compétition.
 
 | #   | Paramètre                         | Défaut actuel                           | Propriétaire                                  |
 | --- | --------------------------------- | --------------------------------------- | --------------------------------------------- |
@@ -225,7 +201,6 @@ Les 27 entrées du registre restent non confirmées ; aucune confirmation FFE n�
 
 ### Bloquants
 
-- G2 absent/incomplet, donc résilience et protocole non certifiés.
 - Workflow de release non enregistré sur GitHub ; aucun binaire CI.
 - Aucun essai réel des quatre artefacts CI sur Windows et Linux.
 - Pare-feu NSIS, coupure physique hors ligne et répétition six tablettes non exécutés.
@@ -245,9 +220,9 @@ Les 27 entrées du registre restent non confirmées ; aucune confirmation FFE n�
 
 ## 12. Tag et décision de diffusion
 
-Le tag `v0.1.0` n’est pas créé. Le créer aurait déclenché zéro release et donné un signal de
-diffusion malgré les blocages. Les notes de release sont préparées dans
-`RELEASE-NOTES-v0.1.0.md`, avec couverture et exclusions explicites.
+Le tag `v0.1.0` n’est pas encore créé : tant que `release.yml` n'est pas intégré à la branche
+par défaut, le tag ne produirait aucun binaire CI et donnerait un faux signal de diffusion. Les
+notes de release sont prêtes dans `RELEASE-NOTES-v0.1.0.md` avec couverture et exclusions.
 
 ## 13. Check-list de répétition générale — routeur, six tablettes, vrais juges
 

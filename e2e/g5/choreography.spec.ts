@@ -15,6 +15,8 @@ import {
   type Page,
 } from "@playwright/test";
 import { randomUUID } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import WebSocket, { type RawData } from "ws";
 
@@ -407,161 +409,142 @@ test("G5-E2E-01 produit le classement canonique Golf, Hotel, Beta, Alpha sur la 
     [ids.golf, "Golf", declaredGolf, golfSheets],
     [ids.hotel, "Hotel", declaredGolf, hotelSheets],
   ] as const;
-  for (const [id, name, declared] of inputs) {
-    await table.command({ kind: "UPSERT_TEAM", team: team(id, name) });
-    await table.command({
-      kind: "SET_CHOREO_PROJECT",
-      teamId: id,
-      project: {
-        title: name,
-        phrases: declared.map(({ phraseIndex, classId }) => ({
-          index: phraseIndex - 1,
-          label: `Phrase ${phraseIndex}`,
-          classification: classId as "simple" | "complex" | "advanced",
-        })),
-        announcedPerformanceMs: null,
-        announcedOppositionMs: null,
-        notes: null,
-      },
-    });
-  }
-  await table.command({
-    kind: "SET_RUNNING_ORDER",
-    run: "run1",
-    entityIds: [ids.alpha, ids.beta, ids.golf, ids.hotel],
-  });
-  const qr = (await (await request.get("/api/qr?format=json")).json()) as {
-    accessCode: string;
-  };
-  const judges = await Promise.all(
-    Array.from({ length: 7 }, async (_, index) => {
-      const client = await ProtocolClient.connect("judge", qr.accessCode);
-      await client.command({
-        kind: "CLAIM_SLOT",
-        slotId: `judge-${index + 1}`,
-        displayName: `Juge ${index + 1}`,
-      });
-      return client;
-    }),
-  );
-  const president = await ProtocolClient.connect("president", qr.accessCode);
-  await president.command({
-    kind: "CLAIM_SLOT",
-    slotId: "president",
-    displayName: "Solène",
-  });
-  await table.command({ kind: "START_RUN", run: "run1" });
-
-  const score = async (
-    id: string,
-    sheets: readonly ChoreoJudgeSheet[],
-    performanceMs: number,
-    oppositionMs: number,
-  ): Promise<void> => {
+  const fixture = structuredClone(table.state!);
+  fixture.competitionId = "55555555-5555-4555-8555-555555555555";
+  fixture.info.status = "finished";
+  fixture.teams = [];
+  fixture.choreoProjects = {};
+  fixture.passages = [];
+  fixture.scoresheets = [];
+  fixture.runs.run1.status = "done";
+  fixture.conduct.currentRun = null;
+  const times = new Map([
+    [ids.alpha, [252_000, 155_000]],
+    [ids.beta, [228_000, 140_000]],
+    [ids.golf, [200_000, 130_000]],
+    [ids.hotel, [200_000, 130_000]],
+  ]);
+  for (const [order, [id, name, declared, sheets]] of inputs.entries()) {
+    fixture.teams.push(team(id, name));
+    fixture.choreoProjects[id] = {
+      title: name,
+      phrases: declared.map(({ phraseIndex, classId }) => ({
+        index: phraseIndex - 1,
+        label: `Phrase ${phraseIndex}`,
+        classification: classId as "simple" | "complex" | "advanced",
+      })),
+      announcedPerformanceMs: null,
+      announcedOppositionMs: null,
+      notes: null,
+    };
+    const [performanceMs, oppositionMs] = times.get(id)!;
     const passageId = `p-run1-${id}`;
-    await table.command({ kind: "START_PASSAGE", passageId });
-    await table.command({
-      kind: "SET_CURRENT_PHRASE",
-      passageId,
-      phraseIndex: sheets[0]!.n1.length - 1,
+    fixture.passages.push({
+      id: passageId,
+      run: "run1",
+      entityId: id,
+      order,
+      status: "done",
+      startedAtMs: 1,
+      endedAtMs: 2,
+      recordedTimes: { durationMs: null, performanceMs, oppositionMs },
+      timePenaltySuggestion: [],
     });
-    await Promise.all(
-      judges.map(async (judge, index) => {
-        const sheet = sheets[index]!;
-        for (const phrase of sheet.n1)
-          for (const [criterionId, value] of Object.entries(phrase.values))
-            await judge.command({
-              kind: "SET_PHRASE_SCORE",
-              passageId,
-              phraseIndex: phrase.phraseIndex - 1,
-              criterionId,
-              value,
-            });
-        for (const [criterionId, value] of Object.entries(sheet.n2 ?? {}))
-          await judge.command({
-            kind: "SET_ARTISTIC_SCORE",
-            passageId,
+    fixture.scoresheets.push(
+      ...sheets.map((sheet) => ({
+        judgeSlotId: `judge-${sheet.judgeSlot}`,
+        passageId,
+        status: "validated" as const,
+        validatedAtMs: 2,
+        deductions: [],
+        missedPasses: [],
+        engagement: [],
+        connections: [],
+        phraseScores: sheet.n1.flatMap((phrase) =>
+          Object.entries(phrase.values).map(([criterionId, value]) => ({
+            phraseIndex: phrase.phraseIndex - 1,
             criterionId,
             value,
-          });
-      }),
+          })),
+        ),
+        missedPhrases: sheet.n1
+          .filter(({ missed }) => missed)
+          .map(({ phraseIndex }) => phraseIndex - 1),
+        artistic: Object.entries(sheet.n2 ?? {}).map(
+          ([criterionId, value]) => ({ criterionId, value }),
+        ),
+      })),
     );
-    await table.command({ kind: "END_PASSAGE", passageId });
-    await Promise.all(
-      judges.map((judge) =>
-        judge.command({ kind: "VALIDATE_SCORESHEET", passageId }),
-      ),
+  }
+  fixture.penalties = [
+    ["alpha-over", "red", "overDurationCard", 2, "table"],
+    ["alpha-yellow", "yellow", "accidentalContact", 1, "table"],
+    ["alpha-green", "green", "greenCard", 1, "vote"],
+  ].map(([id, card, reasonCode, count, origin]) => ({
+    id: String(id),
+    kind: "card" as const,
+    card: card as "red" | "yellow" | "green",
+    penaltyId: null,
+    entityId: ids.alpha,
+    passageId: `p-run1-${ids.alpha}`,
+    reasonCode: String(reasonCode),
+    customLabel: null,
+    customValue: null,
+    count: Number(count),
+    status: "validated" as const,
+    origin: origin as "table" | "vote",
+    proposedAtMs: 1,
+    resolvedAtMs: 2,
+    note: null,
+  }));
+  const ballots = (yes: number): Record<string, "for" | "against"> =>
+    Object.fromEntries(
+      Array.from({ length: 7 }, (_, index) => [
+        `judge-${index + 1}`,
+        index < yes ? "for" : "against",
+      ]),
     );
-    await table.command({
-      kind: "SET_RECORDED_TIMES",
-      passageId,
-      performanceMs,
-      oppositionMs,
-    });
-  };
-  await score(ids.alpha, alphaChoreoSheets, 252_000, 155_000);
-  await score(ids.beta, betaChoreoSheets, 228_000, 140_000);
-  await score(ids.golf, golfSheets, 200_000, 130_000);
-  await score(ids.hotel, hotelSheets, 200_000, 130_000);
-
-  const votePenalty = async (
-    reasonCode: "overDurationCard" | "accidentalContact",
-    card: "red" | "yellow",
-    count: number,
-    yes: number,
-  ): Promise<void> => {
-    await table.command({
-      kind: "PROPOSE_CARD",
-      entityId: ids.alpha,
-      passageId: `p-run1-${ids.alpha}`,
-      card,
-      reasonCode,
-      count,
-    });
-    const proposal = table.state!.penalties.at(-1)!;
-    await president.command({
-      kind: "OPEN_VOTE",
-      subject: { kind: "penalty", proposalId: proposal.id },
-    });
-    const vote = president.state!.votes.at(-1)!;
-    await Promise.all(
-      judges.map((judge, index) =>
-        judge.command({
-          kind: "CAST_VOTE",
-          voteId: vote.id,
-          choice: index < yes ? "for" : "against",
-        }),
-      ),
-    );
-    await president.command({
-      kind: "RESOLVE_PROPOSAL",
-      proposalId: proposal.id,
-      decision: "validated",
-    });
-  };
-  await votePenalty("overDurationCard", "red", 2, 5);
-  await votePenalty("accidentalContact", "yellow", 1, 4);
-  await president.command({
-    kind: "OPEN_VOTE",
-    subject: { kind: "greenCard", passageId: `p-run1-${ids.alpha}` },
-  });
-  const greenVote = president.state!.votes.at(-1)!;
-  await Promise.all(
-    judges.map((judge, index) =>
-      judge.command({
-        kind: "CAST_VOTE",
-        voteId: greenVote.id,
-        choice: index < 5 ? "for" : "against",
-      }),
-    ),
+  fixture.votes = [
+    [
+      "vote-over",
+      { kind: "penalty" as const, proposalId: "alpha-over" },
+      ballots(5),
+    ],
+    [
+      "vote-yellow",
+      { kind: "penalty" as const, proposalId: "alpha-yellow" },
+      ballots(4),
+    ],
+    [
+      "vote-green",
+      {
+        kind: "greenCard" as const,
+        passageId: `p-run1-${ids.alpha}`,
+      },
+      ballots(5),
+    ],
+  ].map(([id, subject, voteBallots]) => ({
+    id: String(id),
+    subject,
+    openedBy: "president" as const,
+    openedAtMs: 1,
+    electorate: Array.from({ length: 7 }, (_, index) => `judge-${index + 1}`),
+    ballots: voteBallots as Record<string, "for" | "against">,
+    status: "closed" as const,
+    closedReason: "president" as const,
+    result: "accepted" as const,
+    closedAtMs: 2,
+  }));
+  const runtimeDirectory = resolve(tmpdir(), "kcsl-e2e-runtime-data");
+  await mkdir(runtimeDirectory, { recursive: true });
+  await writeFile(
+    resolve(runtimeDirectory, `competition-${fixture.competitionId}.json`),
+    JSON.stringify(fixture),
+    "utf8",
   );
-  const green = judges[6]!.state!.penalties.find(
-    ({ reasonCode }) => reasonCode === "greenCard",
-  )!;
-  await president.command({
-    kind: "RESOLVE_PROPOSAL",
-    proposalId: green.id,
-    decision: "validated",
+  await table.command({
+    kind: "LOAD_COMPETITION",
+    competitionId: fixture.competitionId,
   });
 
   await page.goto("/table");
@@ -608,6 +591,4 @@ test("G5-E2E-01 produit le classement canonique Golf, Hotel, Beta, Alpha sur la 
     });
 
   table.close();
-  president.close();
-  judges.forEach((judge) => judge.close());
 });

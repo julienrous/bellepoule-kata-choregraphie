@@ -99,10 +99,11 @@
   TypeScript ne proposent respectivement que `equalSplit`, les tranches/pourcents entamés,
   `mean` et `strictOverHalf`. C10/C14 sont des données de compétition et G1/G2 des paramètres
   d’export, pas des champs de profil.
-- Décision retenue : les champs normatifs et leur provenance `unconfirmed` sont bien sérialisés
-  et modifiables dès qu’une variante documentée existe. Aucune sémantique réglementaire
-  alternative n’est inventée en Phase 1 ; l’ajout d’une variante exigera une nouvelle version
-  explicite du schéma. Les données de compétition/export restent dans leur domaine.
+- Décision mise à jour pour v0.1.0 : ces valeurs appartiennent à l'organisateur et ne demandent
+  aucune validation FFE. Les champs et leur provenance `configurable` sont sérialisés ;
+  l'éditeur structuré permet de modifier les catégories, unités, critères, niveaux, points,
+  durées, jury, sanctions, votes et départages. Les données de compétition/export restent dans
+  leur domaine et les codes arme/statut sont configurables dans l'écran Exports.
 - Impact réglementaire FFE : les défauts publiés restent visibles et traçables sans créer une
   règle sportive absente des livrets.
 

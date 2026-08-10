@@ -10,6 +10,8 @@ import { create } from "zustand";
 interface QueuedCommand {
   cmdId: string;
   cmd: Command;
+  queuedAtMs: number;
+  attempts: number;
 }
 
 interface TabletConnectionState {
@@ -32,6 +34,8 @@ let reconnectDelay = 500;
 let activeAccessCode = "";
 let activeRole: "judge" | "president" = "judge";
 let listenersInstalled = false;
+let lastPingAtMs = 0;
+let watchdogTimer: number | null = null;
 const pending = new Map<
   string,
   { resolve: () => void; reject: (error: Error) => void }
@@ -50,7 +54,21 @@ function readOutbox(role: string): QueuedCommand[] {
     const parsed = JSON.parse(
       localStorage.getItem(outboxKey(role)) ?? "[]",
     ) as unknown;
-    return Array.isArray(parsed) ? (parsed as QueuedCommand[]) : [];
+    if (!Array.isArray(parsed)) return [];
+    return (parsed as Array<Partial<QueuedCommand>>)
+      .filter(
+        (
+          entry,
+        ): entry is Partial<QueuedCommand> & { cmdId: string; cmd: Command } =>
+          typeof entry.cmdId === "string" && entry.cmd !== undefined,
+      )
+      .map((entry, index) => ({
+        cmdId: entry.cmdId,
+        cmd: entry.cmd,
+        queuedAtMs: entry.queuedAtMs ?? Date.now() + index,
+        attempts: entry.attempts ?? 0,
+      }))
+      .sort((left, right) => left.queuedAtMs - right.queuedAtMs);
   } catch {
     return [];
   }
@@ -62,8 +80,28 @@ function persistOutbox(role: string, outbox: QueuedCommand[]): void {
 
 function flush(outbox: QueuedCommand[]): void {
   if (socket?.readyState !== WebSocket.OPEN) return;
-  for (const command of outbox)
-    socket.send(JSON.stringify({ type: "CMD", ...command }));
+  const ordered = [...outbox].sort(
+    (left, right) => left.queuedAtMs - right.queuedAtMs,
+  );
+  for (const command of ordered) {
+    command.attempts += 1;
+    socket.send(
+      JSON.stringify({ type: "CMD", cmdId: command.cmdId, cmd: command.cmd }),
+    );
+  }
+  persistOutbox(activeRole, ordered);
+}
+
+function startWatchdog(): void {
+  lastPingAtMs = Date.now();
+  if (watchdogTimer !== null) window.clearInterval(watchdogTimer);
+  watchdogTimer = window.setInterval(() => {
+    if (
+      socket?.readyState === WebSocket.OPEN &&
+      Date.now() - lastPingAtMs > 12_000
+    )
+      socket.close(4000, "SERVER_HEARTBEAT_TIMEOUT");
+  }, 1_000);
 }
 
 function scheduleReconnect(
@@ -93,6 +131,7 @@ function openSocket(
   const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
   socket = new WebSocket(`${protocol}//${window.location.host}/ws`);
   socket.addEventListener("open", () => {
+    startWatchdog();
     socket?.send(
       JSON.stringify({
         type: "HELLO",
@@ -105,6 +144,7 @@ function openSocket(
   socket.addEventListener("message", (event) => {
     const message = JSON.parse(String(event.data)) as ServerMessage;
     if (message.type === "PING") {
+      lastPingAtMs = Date.now();
       socket?.send(JSON.stringify({ type: "PONG" }));
       return;
     }
@@ -155,7 +195,7 @@ function openSocket(
       return;
     }
     if (message.type === "ERROR") {
-      if (message.cmdId) {
+      if (message.cmdId && message.code !== "PERSIST_FAILED") {
         const remaining = get().outbox.filter(
           ({ cmdId }) => cmdId !== message.cmdId,
         );
@@ -165,6 +205,9 @@ function openSocket(
           pending.get(message.cmdId)?.resolve();
         else pending.get(message.cmdId)?.reject(new Error(message.message));
         pending.delete(message.cmdId);
+      }
+      if (message.cmdId && message.code === "PERSIST_FAILED") {
+        socket?.close();
       }
       if (message.code === "VOTE_NOT_OPEN") {
         set({ error: null, errorCode: null });
@@ -185,6 +228,8 @@ function openSocket(
     }
   });
   socket.addEventListener("close", () => {
+    if (watchdogTimer !== null) window.clearInterval(watchdogTimer);
+    watchdogTimer = null;
     socket = null;
     set({ connected: false });
     if (get().authenticated || localStorage.getItem(tokenKey(activeRole)))
@@ -231,8 +276,19 @@ export const useTabletConnection = create<TabletConnectionState>(
       openSocket(set, get);
     },
     send: async (command) => {
+      if (get().outbox.length >= 500) {
+        const message =
+          "500 saisies attendent déjà une synchronisation. Reconnectez la tablette avant de continuer.";
+        set({ error: message });
+        throw new Error(message);
+      }
       const cmdId = crypto.randomUUID();
-      const queued = { cmdId, cmd: command };
+      const queued = {
+        cmdId,
+        cmd: command,
+        queuedAtMs: Date.now(),
+        attempts: 0,
+      };
       const outbox = [...get().outbox, queued];
       persistOutbox(activeRole, outbox);
       set({ outbox });

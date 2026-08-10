@@ -37,12 +37,8 @@ async function createCanonicalCompetition(table: Page): Promise<string> {
   await table
     .getByRole("button", { name: "Dupliquer pour la saison suivante" })
     .click();
-  await table.getByLabel("Nom du profil").fill("Kata 2025-2026 (test)");
-  await table
-    .getByText("Cellule 2 — Forme 2")
-    .locator("..")
-    .getByRole("spinbutton")
-    .fill("4");
+  await table.getByLabel("Nom", { exact: true }).fill("Kata 2025-2026 (test)");
+  await table.getByLabel("Nombre de passes de la cellule 2").fill("4");
   await table.getByRole("button", { name: "Enregistrer le profil" }).click();
   await table
     .getByRole("button", { name: "Assigner à la compétition" })

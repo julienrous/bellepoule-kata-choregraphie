@@ -305,8 +305,8 @@ grisées, étapes passées re-visitables. Largeur de contenu max 1200px centrée
 - Layout : liste des profils à gauche (rail 280px), détail à droite en sections
   repliables : identité (nom, saison, mode, version), barèmes (retraits kata / grilles
   choré), malus, cartons, agrégation, départage, chronos, votes.
-- Composants : `Table` éditable, `NumberField` avec unité, chips `[À CONFIRMER FFE]`
-  rendues visibles : les badges se rendent depuis `profile.unconfirmed` (liste de
+- Composants : `Table` éditable, `NumberField` avec unité, chips `Paramètre modifiable`
+  rendues visibles : les badges se rendent depuis `profile.configurable` (liste de
   chemins de champs, ex. `units.cellValuePolicy`) — chaque champ listé porte un badge
   `--status-wait-*` avec le défaut retenu en infobulle.
 - États : profil préchargé (« Kata 2025-2026 », « Chorégraphie 2025-2026 ») = badge
@@ -361,7 +361,7 @@ grisées, étapes passées re-visitables. Largeur de contenu max 1200px centrée
   **Centre** : le passage courant — nom (`--text-xl`), club, cellule ou phrase courante
   (choré : « Phrase 4 / 12 » + boutons « Phrase précédente / suivante » —
   `SET_CURRENT_PHRASE`, la table pilote), **chrono** (`TimerDisplay`, `--display-md`)
-  avec bornes min/max du profil [durées 2025-2026 : À CONFIRMER FFE — défaut retenu :
+  avec bornes min/max du profil [durées 2025-2026 : PARAMÈTRE MODIFIABLE — valeur initiale :
   paramètre du profil], boutons « Lancer le passage » (primaire), « Mettre en pause »,
   « Terminer le passage » ; en choré : deux chronos étiquetés « Performance » et
   « Opposition » (2 chronométreurs, Livret 4), start/stop indépendants, règle des 5 s de
@@ -408,7 +408,7 @@ grisées, étapes passées re-visitables. Largeur de contenu max 1200px centrée
   tablette morte : la table ouvre la feuille (même brouillon, exception §4.0) et
   ressaisit, chaque op tracée au journal ; badges de départage (choré : cascade
   pénalités → carton vert → N1 → N2 → décision du jury, Livret 4 ; kata : [départage
-  non spécifié au Livret 5 — À CONFIRMER FFE — défaut retenu : cascade paramétrée du
+  non spécifié au Livret 5 — PARAMÈTRE MODIFIABLE — valeur initiale : cascade paramétrée du
   profil]).
 - États : notes manquantes = tiret cadratin « — », jamais 0 ; correction en cours =
   fond `--status-wait-tint` jusqu'à l'ACK serveur ; jury hors bornes du profil →
@@ -595,7 +595,7 @@ son slot, brouillon compris) — jamais celles d'un autre juge (discipline §4.0
 
 Gabarit : identique à `/judge` (Menu, bannière, slot « Président »). Le président ne
 tient pas de feuille de notation (`presidentScores` est un **paramètre de compétition**,
-défaut `false` [À CONFIRMER FFE] — PROTOCOL.md §4.4) : aucune UI de saisie sur cette
+valeur initiale `false` [PARAMÈTRE MODIFIABLE] — PROTOCOL.md §4.4) : aucune UI de saisie sur cette
 surface.
 
 **P1 — Appairage** [Phase 4] : identique à J1, slot « Président » (unique), reprise

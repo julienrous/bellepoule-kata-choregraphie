@@ -114,13 +114,18 @@ export function createFffExport(
     `FFF;${encoding === "win" ? "WIN" : "UTF8"};CLASSEMENT;FFE`,
     `${frenchDate(state.info.date)};;;;`,
   ];
+  const statusCodes = state.info.exportMeta?.fffStatusCodes ?? {
+    ranked: "t",
+    unranked: "p",
+  };
+  const omitEliminated = state.info.exportMeta?.fffOmitEliminated ?? true;
   for (const row of exportRows(state)) {
-    if (row.status === "eliminated") continue;
+    if (row.status === "eliminated" && omitEliminated) continue;
     for (const person of membersForFfe(state, row)) {
       const qualified = row.status === "active" && row.rank !== null;
       const rank = row.rank?.toString() ?? "";
       lines.push(
-        `${person.lastName},${person.firstName},${person.birthDate ? frenchDate(person.birthDate) : ""},${person.sex ?? ""},${person.nation ?? "FRA"};,,;${person.license ?? ""},${person.ligue ?? ""},${person.club ?? ""},${rank},${decimalScore(state, row.score)};${rank},${qualified ? "t" : "p"};`,
+        `${person.lastName},${person.firstName},${person.birthDate ? frenchDate(person.birthDate) : ""},${person.sex ?? ""},${person.nation ?? "FRA"};,,;${person.license ?? ""},${person.ligue ?? ""},${person.club ?? ""},${rank},${decimalScore(state, row.score)};${rank},${qualified ? statusCodes.ranked : statusCodes.unranked};`,
       );
     }
   }
@@ -138,11 +143,22 @@ function xml(value: string | number | null | undefined): string {
     .replaceAll(">", "&gt;");
 }
 
-function xmlStatus(status: EntityStatus, ranked: boolean): string {
-  if (status === "eliminated") return "E";
-  if (status === "forfeit") return "F";
-  if (status === "withdrawn") return "A";
-  return ranked ? "Q" : "A";
+function xmlStatus(
+  state: CompetitionState,
+  status: EntityStatus,
+  ranked: boolean,
+): string {
+  const codes = state.info.exportMeta?.xmlStatusCodes ?? {
+    ranked: "Q",
+    unranked: "A",
+    withdrawn: "A",
+    forfeit: "F",
+    eliminated: "E",
+  };
+  if (status === "eliminated") return codes.eliminated;
+  if (status === "forfeit") return codes.forfeit;
+  if (status === "withdrawn") return codes.withdrawn;
+  return ranked ? codes.ranked : codes.unranked;
 }
 
 export function createXmlFfeExport(state: CompetitionState): Buffer {
@@ -152,14 +168,15 @@ export function createXmlFfeExport(state: CompetitionState): Buffer {
     Number(state.info.date.slice(0, 4)) -
     (Number(state.info.date.slice(5, 7)) < 9 ? 1 : 0);
   const meta = state.info.exportMeta;
+  const weaponCode = xml(meta?.xmlWeaponCode ?? "SL");
   let id = 0;
   const tireurs = exportRows(state).flatMap((row) =>
     membersForFfe(state, row).map((person) => {
       id += 1;
-      return `    <Tireur ID="${id}" Nom="${xml(person.lastName)}" Prenom="${xml(person.firstName)}" DateNaissance="${person.birthDate ? frenchDate(person.birthDate, ".") : ""}" Sexe="${xml(person.sex ?? "X")}" Nation="${xml(person.nation ?? "FRA")}" Licence="${xml(person.license)}" Club="${xml(person.club)}" Ligue="${xml(person.ligue)}" Classement="${xml(row.rank)}" Points="${decimalScore(state, row.score)}" Statut="${xmlStatus(row.status, row.rank !== null)}"/>`;
+      return `    <Tireur ID="${id}" Nom="${xml(person.lastName)}" Prenom="${xml(person.firstName)}" DateNaissance="${person.birthDate ? frenchDate(person.birthDate, ".") : ""}" Sexe="${xml(person.sex ?? "X")}" Nation="${xml(person.nation ?? "FRA")}" Licence="${xml(person.license)}" Club="${xml(person.club)}" Ligue="${xml(person.ligue)}" Classement="${xml(row.rank)}" Points="${decimalScore(state, row.score)}" Statut="${xmlStatus(state, row.status, row.rank !== null)}"/>`;
     }),
   );
-  const content = `<?xml version="1.0" encoding="ISO-8859-1"?>\r\n<!DOCTYPE BaseCompetitionIndividuelle>\r\n<BaseCompetitionIndividuelle xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" Championnat="FFE" ID="${xml(meta?.idExtranetFfe)}" Arme="SL" Sexe="${meta?.sexe === "H" ? "M" : meta?.sexe === "F" ? "F" : "X"}" Domaine="I" Federation="FFE" Categorie="${xml(state.info.category)}" TitreLong="${xml(meta?.titreLong ?? state.info.name)}" Annee="${startYear}/${startYear + 1}" Date="${date}" DateDebut="${date}" DateFin="${date}" DateFichierXML="${pad(generated.getDate())}.${pad(generated.getMonth() + 1)}.${generated.getFullYear()} ${pad(generated.getHours())}:${pad(generated.getMinutes())}" Type="I">\r\n  <Tireurs>\r\n${tireurs.join("\r\n")}\r\n  </Tireurs>\r\n  <Arbitres/>\r\n  <Equipes/>\r\n</BaseCompetitionIndividuelle>\r\n`;
+  const content = `<?xml version="1.0" encoding="ISO-8859-1"?>\r\n<!DOCTYPE BaseCompetitionIndividuelle>\r\n<BaseCompetitionIndividuelle xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" Championnat="FFE" ID="${xml(meta?.idExtranetFfe)}" Arme="${weaponCode}" Sexe="${meta?.sexe === "H" ? "M" : meta?.sexe === "F" ? "F" : "X"}" Domaine="I" Federation="FFE" Categorie="${xml(state.info.category)}" TitreLong="${xml(meta?.titreLong ?? state.info.name)}" Annee="${startYear}/${startYear + 1}" Date="${date}" DateDebut="${date}" DateFin="${date}" DateFichierXML="${pad(generated.getDate())}.${pad(generated.getMonth() + 1)}.${generated.getFullYear()} ${pad(generated.getHours())}:${pad(generated.getMinutes())}" Type="I">\r\n  <Tireurs>\r\n${tireurs.join("\r\n")}\r\n  </Tireurs>\r\n  <Arbitres/>\r\n  <Equipes/>\r\n</BaseCompetitionIndividuelle>\r\n`;
   return iconv.encode(content, "latin1");
 }
 

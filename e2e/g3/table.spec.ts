@@ -31,15 +31,16 @@ test("G3-E2E-01 prépare une compétition kata et restaure son état", async ({
   await page
     .getByRole("button", { name: "Dupliquer pour la saison suivante" })
     .click();
-  const profileName = page.getByLabel("Nom du profil");
+  const profileName = page.getByLabel("Nom", { exact: true });
   await expect(profileName).toBeEnabled();
   await profileName.fill("Kata 2025-2026 (test)");
-  await page
-    .getByText("Cellule 2 — Forme 2")
-    .locator("..")
-    .getByRole("spinbutton")
-    .fill("4");
+  await page.getByLabel("Nombre de passes de la cellule 2").fill("4");
+  await page.getByLabel("Maximum").first().fill("9");
   await page.getByRole("button", { name: "Enregistrer le profil" }).click();
+  await expect(page.getByLabel("Nombre de passes de la cellule 2")).toHaveValue(
+    "4",
+  );
+  await expect(page.getByLabel("Maximum").first()).toHaveValue("9");
   await page.getByRole("button", { name: "Assigner à la compétition" }).click();
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({

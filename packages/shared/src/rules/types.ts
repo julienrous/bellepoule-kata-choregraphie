@@ -12,7 +12,8 @@ export interface RulesProfile {
   sourceRegulation: string;
   revision: number;
   builtin: boolean;
-  unconfirmed: string[];
+  /** Chemins des paramètres que l'organisateur peut adapter dans l'éditeur. */
+  configurable: string[];
   categories: EventCategory[];
   units: UnitsRule;
   components: ScoringComponent[];

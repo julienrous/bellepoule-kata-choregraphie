@@ -176,7 +176,7 @@ tablettes (« Reconnecté / Hors ligne — vos saisies sont conservées »).
 5. **Aucune règle métier en dur** qui appartient à un profil de règlement (valeur de
    retrait, barème, taille de jury, cascade de départage… : tout vient du profil).
 6. **Aucune valeur réglementaire inventée** : chaque chiffre vient de SPEC-RULES.md (qui
-   cite les livrets). Une valeur non confirmée est marquée `[À CONFIRMER FFE]` dans la spec
+   cite les livrets). Une valeur de saison est marquée `[PARAMÈTRE MODIFIABLE]` dans la spec
    et reste un paramètre éditable.
 
 ## 5. Plan de réalisation

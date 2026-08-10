@@ -1,7 +1,7 @@
-# Notes de release v0.1.0 — candidat non diffusable
+# Notes de release v0.1.0 — candidat de recette
 
-Statut de la recette du 10 août 2026 : **NO-GO**. Le tag final `v0.1.0` n’est pas créé tant
-que les points bloquants ci-dessous ne sont pas levés.
+Statut de la recette du 10 août 2026 : **candidat automatisé vert, diffusion encore bloquée**.
+Le tag final `v0.1.0` ne sera créé qu'après production et essai des artefacts CI.
 
 ## Couverture fonctionnelle du candidat
 
@@ -14,12 +14,14 @@ que les points bloquants ci-dessous ne sont pas levés.
 - Police Inter embarquée, aucune ressource web distante ni vérification de mise à jour.
 - QR utilisant l’interface LAN physique plutôt qu’une interface Tailscale/WSL connue.
 - Rejeu des saisies tablette après trois arrêts brutaux à des moments distincts.
+- Gate G2 : schémas réseau stricts, matrice des rôles, heartbeat, resynchronisation ciblée,
+  déduplication bornée et scénarios PS-1 à PS-8.
+- Les paramètres du règlement (critères, points, cellules, passes, durées, jury, sanctions,
+  votes, départages et codes d'export) sont modifiables dans un profil dupliqué.
 - Aucun module natif dans l’arbre de production ni dans l’ASAR Windows local.
 
 ## Non couvert ou non validé — bloquant avant diffusion
 
-- Gate G2 incomplet : aucun rapport G2, aucun scénario contractuel PS-1→PS-8 et plusieurs
-  invariants serveur gelés non implémentés ou non prouvés.
 - Le workflow GitHub `release.yml` n’est pas enregistré parce qu’il n’existe pas sur la
   branche par défaut ; aucun artefact CI de release n’a donc été produit.
 - Les quatre artefacts CI réels n’ont pas pu être téléchargés ni testés.
@@ -27,7 +29,8 @@ que les points bloquants ci-dessous ne sont pas levés.
 - AppImage et `.deb` non exécutés sur un hôte Linux à partir des artefacts CI.
 - Test hors ligne par coupure physique et observation réseau au démarrage non réalisé.
 - Répétition avec routeur dédié, six tablettes et vrais juges non réalisée.
-- 27 paramètres réglementaires du registre SPEC-RULES §8 restent à confirmer par la FFE.
+- Les 27 entrées de SPEC-RULES §8 sont des paramètres de règlement configurables par
+  l'organisateur ou la FFE ; aucune validation de valeur par la FFE n'est attendue par le logiciel.
 - `buffers@0.1.1`, dépendance transitive, ne déclare aucune licence.
 - Les exécutables Windows locaux contrôlés ne sont pas signés numériquement.
 
@@ -45,9 +48,8 @@ que les points bloquants ci-dessous ne sont pas levés.
 
 ## Avant de créer `v0.1.0`
 
-1. Livrer et valider G2 conformément à TESTPLAN.md et PROTOCOL.md.
-2. Mettre `release.yml` sur la branche par défaut, puis produire un candidat CI.
-3. Tester les quatre fichiers issus de ce même run sur Windows et Linux.
-4. Exécuter les essais physiques hors ligne, pare-feu et six tablettes.
-5. Résoudre ou accepter formellement les risques de licence et de signature.
-6. Rejouer le clone propre complet, obtenir la CI verte, puis seulement créer le tag final.
+1. Mettre `release.yml` sur la branche par défaut, puis produire un candidat CI.
+2. Tester les quatre fichiers issus de ce même run sur Windows et Linux.
+3. Exécuter les essais physiques hors ligne, pare-feu et six tablettes.
+4. Résoudre ou accepter formellement les risques de licence et de signature.
+5. Obtenir la CI verte, puis seulement créer le tag final.

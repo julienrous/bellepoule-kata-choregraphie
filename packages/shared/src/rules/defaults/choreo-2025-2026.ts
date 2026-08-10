@@ -110,7 +110,7 @@ export const CHOREO_2025_2026_PROFILE = {
   sourceRegulation: "Livret 4 v.Sept25",
   revision: 1,
   builtin: true,
-  unconfirmed: [
+  configurable: [
     "components[n1].criteria",
     "units.missedUnitPolicy",
     "formulaPenalties[missingOpposition].unit",

@@ -12,7 +12,7 @@ Sources primaires citées :
 - **Livret 0** « Organisation », ASL-FFE, v.Sept25.
 
 Règles de rédaction appliquées : toute valeur chiffrée cite sa source ; toute valeur non confirmée
-publiquement est marquée `[À CONFIRMER FFE — défaut retenu : …]`, est un **paramètre du profil**
+publiquement est marquée `[PARAMÈTRE MODIFIABLE — valeur initiale : …]`, est un **paramètre du profil**
 (jamais un comportement codé en dur), et figure au registre §8.
 
 ---
@@ -117,7 +117,7 @@ export interface RulesProfile {
   sourceRegulation: string;   // ex. "Livret 5 v.Juin25 + Corpus évaluation technique"
   revision: number;           // +1 à chaque modification dans l'éditeur de profils
   builtin: boolean;           // true = profil préchargé (non supprimable, duplicable)
-  unconfirmed: string[];      // chemins des champs [À CONFIRMER FFE] (registre §8),
+  configurable: string[];     // chemins des paramètres modifiables (registre §8),
                               // ex. 'units.cellValuePolicy' — les badges de l'UI
                               // (éditeur de profils) se rendent depuis ce champ
 
@@ -142,7 +142,7 @@ export interface RulesProfile {
 | `name`, `season`, `mode`, `sourceRegulation` | Métadonnées exigées ; `sourceRegulation` trace le livret source (affiché dans l'UI de l'éditeur). |
 | `revision` | Compteur d'édition ; l'export JSON l'embarque ; l'audit log note `profileId+revision` utilisés. |
 | `builtin` | Les deux profils par défaut sont `builtin: true` ; l'UI force la duplication avant édition. |
-| `unconfirmed` | Chemins des champs marqués `[À CONFIRMER FFE]`, remplis depuis le registre §8 dans les DEUX profils par défaut ; l'UI (éditeur de profils) rend les badges depuis ce champ. |
+| `configurable` | Chemins des paramètres du registre §8, remplis dans les DEUX profils par défaut ; l'UI les rend et permet leur édition après duplication. |
 
 ### 2.2 Catégories d'épreuve et entité notée
 
@@ -235,7 +235,7 @@ export interface DeclaredPhrasesRule {
   classes: PhraseClassDef[];        // classes et pondérations
   missedUnitPolicy: 'scoreZero' | 'excludeFromMean';
     // phrase déclarée non réalisée : 'scoreZero' = comptée 0 dans la moyenne
-    // [À CONFIRMER FFE — défaut retenu : 'scoreZero'] (§8 C2)
+    // [PARAMÈTRE MODIFIABLE — valeur initiale : 'scoreZero'] (§8 C2)
     // une phrase marquée missed est réputée RENSEIGNÉE pour la complétude de validation
 }
 
@@ -421,7 +421,7 @@ export interface BonusDef {
   value: number;                        // POSITIF : +0.5 (Livret 4 §4.4.3)
   appliesTo: 'final';
   requiresVote: boolean;                // true : majorité des juges (Livret 4 §4.4.3)
-  maxOccurrences: number;               // 1 par performance [À CONFIRMER FFE — inféré du
+  maxOccurrences: number;               // 1 par performance [PARAMÈTRE MODIFIABLE — valeur
                                         // singulier du Livret 4 §4.4.3, défaut : 1 — §8 C15]
 }
 ```
@@ -440,12 +440,12 @@ export interface VoteRule {
     // kata : [] — choré : ['cards','formulaPenalties','bonuses'] (Livret 4 §4.4.3)
   presidentVotes: boolean;
     // le président participe-t-il au vote ? Défaut : false (Livret 4 §4.4.3
-    // « la majorité des juges l'emporte ») [À CONFIRMER FFE — §8 C10]
+    // « la majorité des juges l'emporte ») [PARAMÈTRE MODIFIABLE — §8 C10]
   majority: 'strictOverHalf';
     // électorat N = TOUS les slots juges LIÉS de la compétition (bound, présents ou
     // non — déterministe, un juge déconnecté ne réduit pas le seuil), + le président
     // si presidentVotes ; adopté ssi Pour > floor(N/2) ; abstentions et non-votants
-    // comptent contre [À CONFIRMER FFE — défaut retenu, §8 C9]
+    // comptent contre [PARAMÈTRE MODIFIABLE — valeur initiale, §8 C9]
   exemptCardIds: string[];
     // exceptions explicites appliquées après le commutateur de famille et requiresVote ;
     // défaut choré : [] — réclamation invalidée et hors sujet restent votés (§8 C11)
@@ -457,7 +457,7 @@ export type TieBreakCriterion =
   | { kind: 'hasBonus'; bonusId: string }  // a obtenu le carton vert (Livret 4 §4.7)
   | { kind: 'componentScore'; componentId: string; aggregation: 'mean' }
     // meilleure composante l'emporte ; 'mean' = moyenne simple sur TOUS les juges,
-    // même en national [À CONFIRMER FFE — défaut retenu, §8 C8]
+    // même en national [PARAMÈTRE MODIFIABLE — valeur initiale, §8 C8]
   | { kind: 'juryDecision' };           // décision manuelle saisie par la table (tracée à l'audit)
 
 export interface RoundingRule {
@@ -607,7 +607,7 @@ Brut : `raw(judge) = Σ_cellules (Σ critères) + Σ connexions évaluées` (con
 `engagement(judge) = min(weight, raw / max × weight)` (normalisation `scaleToWeight`,
 weight = 25). Le plafond explicite garantit la borne `/25` si un critère optionnel édité porte
 `countsInMax: false` et contribue donc au numérateur sans augmenter le dénominateur.
-[À CONFIRMER FFE — le Livret 5 VI.d définit 3 critères /25 pour « le passage complet », le Corpus
+[PARAMÈTRE MODIFIABLE — le Livret 5 VI.d définit 3 critères /25 pour « le passage complet », le Corpus
 les décline PAR cellule avec la case Connexion ; défaut retenu : normalisation proportionnelle
 incluant les connexions évaluées — §8 K4.]
 
@@ -717,7 +717,7 @@ non-classés comme en §3.1.
 `packages/shared/src/rules/defaults/kata-2025-2026.ts`. Sources : Livret 5 v.Juin25 + Corpus.
 Métadonnées : `name: "Kata 2025-2026"`, `season: "2025-2026"`, `mode: 'kata'`,
 `sourceRegulation: "Livret 5 v.Juin25 + Corpus d'évaluation technique"`, `builtin: true`.
-`unconfirmed` : chemins des zones grises du registre §8 applicables au profil (K1–K10,
+`configurable` : chemins des paramètres du registre §8 applicables au profil (K1–K10,
 plus C4 pour la tranche `overDuration` et C9 pour la règle de majorité).
 
 ### 4.1 Catégorie et runs
@@ -727,7 +727,7 @@ Une seule catégorie : `dulon` (« seules les épreuves Dulon sont proposées »
 
 | Run | min | max | Source |
 |---|---|---|---|
-| `run1` « 1er passage — faible intensité » | `null` | `null` | Durées « définies à chaque saison », non publiées (Livret 5 V.e) → [À CONFIRMER FFE — défaut : null, pas de proposition automatique de pénalité durée] (§8 K6) |
+| `run1` « 1er passage — faible intensité » | `null` | `null` | Durées « définies à chaque saison », non publiées (Livret 5 V.e) → [PARAMÈTRE MODIFIABLE — valeur initiale : null, pas de proposition automatique de pénalité durée] (§8 K6) |
 | `run2` « 2e passage — intensité réaliste » | `null` (aucun min au livret) | `null` | idem |
 
 `opposition: null` pour les deux runs. Ordre de passage : tirage au sort unique, même ordre aux
@@ -749,10 +749,10 @@ units: {
   (Livret 5 IV.a).
 - Valeur des cellules : « part de chaque cellule équivalente », « somme = 75 % de la note »
   (Livret 5 VI.c) ; la valeur exacte est fixée par la CNSL et non publiée →
-  [À CONFIRMER FFE — défaut retenu : parts égales de 75, soit 12,5 pts/cellule] (§8 K1).
-- `passCount` réel des cellules 2025-2026 non publié → [À CONFIRMER FFE — défaut : 6 ;
+  [PARAMÈTRE MODIFIABLE — valeur initiale : parts égales de 75, soit 12,5 pts/cellule] (§8 K1).
+- `passCount` réel des cellules 2025-2026 non publié → [PARAMÈTRE MODIFIABLE — valeur initiale : 6 ;
   champ éditable par cellule] (§8 K2).
-- Valeur d'une passe : non publiée → [À CONFIRMER FFE — défaut : `equalSplit`,
+- Valeur d'une passe : non publiée → [PARAMÈTRE MODIFIABLE — valeur initiale : `equalSplit`,
   passe = valeur cellule / nb passes] (§8 K3).
 
 ### 4.3 Composante `technical` (run 1, soustractive, weight 75)
@@ -841,7 +841,7 @@ tieEpsilon: 1e-9 }`.
 
 ### 4.8 Départage
 
-Aucune règle d'ex æquo dans le Livret 5 → paramètre [À CONFIRMER FFE] (§8 K9). Cascade par
+Aucune règle d'ex æquo dans le Livret 5 → [PARAMÈTRE MODIFIABLE] (§8 K9). Cascade par
 défaut PROPOSÉE (calquée sur l'esprit du Livret 4 §4.7) :
 
 ```
@@ -860,7 +860,7 @@ tieBreak: [
 `packages/shared/src/rules/defaults/choreo-2025-2026.ts`. Source : Livret 4 v.Sept25.
 Métadonnées : `name: "Chorégraphie 2025-2026"`, `season: "2025-2026"`, `mode: 'choreo'`,
 `sourceRegulation: "Livret 4 v.Sept25"`, `builtin: true`.
-`unconfirmed` : chemins des zones grises du registre §8 applicables au profil (C1–C13, C15).
+`configurable` : chemins des paramètres du registre §8 applicables au profil (C1–C13, C15).
 
 ### 5.1 Catégories (Livret 4 §2.1, §3.3, §5.3)
 
@@ -868,7 +868,7 @@ Métadonnées : `name: "Chorégraphie 2025-2026"`, `season: "2025-2026"`, `mode:
 |---|---|---|---|---|---|
 | `duel` | Duel | 2–2 | 120–240 s | 60 % (dès 2 combattants) | 600 s |
 | `battle` | Bataille | 3–6 | 240–420 s | 50 % (compté si ≥ 3 impliqués) | 780 s |
-| `ensemble` | Mouvement d'ensemble | 3–8 | 150–210 s | aucune (`opposition: null`) | [À CONFIRMER FFE — défaut : 780 s] (§8 C6) |
+| `ensemble` | Mouvement d'ensemble | 3–8 | 150–210 s | aucune (`opposition: null`) | [PARAMÈTRE MODIFIABLE — valeur initiale : 780 s] (§8 C6) |
 
 Chaque catégorie : `entity.kind: 'team'`, `requiresCaptain: true`, `singleClub: true`
 (Livret 4 §1.2), `unscoredRoles`: `extra` (« Figurant », `maxCount: null`) et `stageAssistant`
@@ -898,7 +898,7 @@ Livret 4 §4.4.1 ; qui classe = choix d'organisation, la table saisit — §8 C1
 `applyClassWeight: true`, `aggregate: 'mean'`, `coefficient: 2` (Livret 4 §4.4.1/§4.4.3).
 Critères par phrase (Livret 4 §4.4.1, tableau N1) — le livret donne les maxima (3/3/4) et
 l'échelle Faible/Correct/Bon SANS valeurs numériques → valeurs d'échelons
-[À CONFIRMER FFE — défaut retenu : pas uniforme de 1 pt calé sur le max] (§8 C1) :
+[PARAMÈTRE MODIFIABLE — valeur initiale : pas uniforme de 1 pt calé sur le max] (§8 C1) :
 
 | id | Libellé | max | Échelons (défaut) |
 |---|---|---|---|
@@ -971,7 +971,7 @@ Pénalités-formule :
 | `missingOpposition` | `missingOppositionPercent` | -1 × ceil(%) | Livret 4 §4.5 « 1 par pourcent manquant » (§8 C3) |
 
 Bonification : `greenCard` (carton vert), **+0,5** sur la note finale, vote majoritaire
-obligatoire (Livret 4 §4.4.3) ; 1 max par performance [À CONFIRMER FFE — inféré du
+obligatoire (Livret 4 §4.4.3) ; 1 max par performance [PARAMÈTRE MODIFIABLE — valeur initiale inférée du
 singulier du Livret 4 §4.4.3, défaut : 1 — §8 C15]. Malus DT « hors sujet » (`dtOffTopic`) : occurrence
 `custom` créée par le président (valeur saisie), soumise à la majorité puis à la validation
 président (§8 C11).
@@ -1361,7 +1361,7 @@ Schéma rétro-documenté depuis les fichiers officiels échangés avec l'extran
 
 Règles d'écriture :
 - Dates au format `JJ.MM.AAAA` ; `Annee` au format `AAAA/AAAA`.
-- `Arme` : aucun code officiel publié pour le sabre laser → `"SL"` [À CONFIRMER FFE — défaut
+- `Arme` : aucun code officiel publié pour le sabre laser → `"SL"` [PARAMÈTRE MODIFIABLE — valeur initiale
   retenu : `SL`, paramètre d'export] (§8 G1). `Sexe` : `M`/`F`/`X` selon la compétition
   (pratique mixte → paramètre, défaut `M` non pertinent : l'UI demande).
 - `Classement` = rang final ; `Points` = note finale affichée (2 décimales, point).
@@ -1493,15 +1493,16 @@ MARTIN;Léa;03/09/2001;F;FRA;010130025512;IDF;PARIS ASL;Echo;combattant;N
 
 ---
 
-## 8. Registre des zones grises
+## 8. Registre des paramètres modifiables
 
-Toutes les valeurs `[À CONFIRMER FFE]` du document, leur défaut retenu et leur emplacement
-propriétaire. Toute valeur représentable par le schéma v1 est éditable dans son domaine —
-jamais codée en dur. K10 est sérialisé, mais un mapping incompatible avec les feuilles v1 est
-refusé explicitement (SI-013) ; C10/C14 et G1/G2 relèvent respectivement de la compétition et
-de l'export. À la confirmation FFE, on édite le profil ou la configuration propriétaire et on
-incrémente sa révision. Les chemins effectivement portés par un profil remplissent
-`RulesProfile.unconfirmed` (§2.1) ; l'UI rend les badges `[À CONFIRMER FFE]` depuis ce champ.
+Ces 27 valeurs sont des paramètres métier, avec leur valeur initiale et leur propriétaire.
+Elles ne sont soumises à aucune validation préalable de la FFE : l'organisateur ou la FFE les
+configure lors de la création/duplication du règlement, de la compétition ou de l'export.
+Toute valeur représentable par le schéma v1 est éditable dans son domaine, sérialisée,
+réimportable et consommée par le calcul — jamais codée en dur. K10 est sérialisé, mais un
+mapping incompatible avec les feuilles v1 est refusé explicitement (SI-013) ; C10/C14 et G1/G2
+relèvent respectivement de la compétition et de l'export. Chaque sauvegarde incrémente la
+révision. Les chemins portés par un profil remplissent `RulesProfile.configurable` (§2.1).
 
 | # | Sujet | Défaut retenu | Champ du profil |
 |---|---|---|---|

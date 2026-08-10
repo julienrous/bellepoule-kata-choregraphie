@@ -207,6 +207,16 @@ export interface CompetitionState {
       dtReferentAsl?: string;
       sexe?: "mixte" | "H" | "F";
       titreLong?: string;
+      xmlWeaponCode?: string;
+      fffStatusCodes?: { ranked: string; unranked: string };
+      xmlStatusCodes?: {
+        ranked: string;
+        unranked: string;
+        withdrawn: string;
+        forfeit: string;
+        eliminated: string;
+      };
+      fffOmitEliminated?: boolean;
     };
   };
   rulesProfile: RulesProfile | null;

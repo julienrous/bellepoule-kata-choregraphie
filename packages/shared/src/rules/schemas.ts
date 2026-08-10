@@ -63,7 +63,7 @@ const cellSchema = z.strictObject({
   id: textSchema,
   label: textSchema,
   form: textSchema,
-  passCount: z.number().int().min(4).max(8),
+  passCount: positiveIntegerSchema,
   value: positiveNumberSchema.nullable(),
 });
 const fixedCellsSchema = z.strictObject({
@@ -379,7 +379,7 @@ export const rulesProfileSchema = z
     sourceRegulation: textSchema,
     revision: nonNegativeIntegerSchema,
     builtin: z.boolean(),
-    unconfirmed: z.array(textSchema),
+    configurable: z.array(textSchema),
     categories: z.array(eventCategorySchema).min(1),
     units: z.discriminatedUnion("kind", [
       fixedCellsSchema,

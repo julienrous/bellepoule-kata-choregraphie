@@ -40,6 +40,8 @@ export interface StartServerOptions {
   frontendRootPath?: string;
   host?: string;
   lanIp?: string;
+  pingIntervalMs?: number;
+  presenceTimeoutMs?: number;
   selfTestTimeoutMs?: number;
   startPort?: number;
 }
@@ -364,6 +366,7 @@ export async function startServer(
         ...(request.body as RulesProfile),
         id,
         builtin: false,
+        revision: existing.revision + 1,
       });
       response.status(200).json({ id });
     } catch (error) {
@@ -541,7 +544,20 @@ export async function startServer(
     try {
       await listen(httpServer, candidatePort, host);
       selectedPort = candidatePort;
-      socketServer = attachWebSocketServer(httpServer, store);
+      socketServer = attachWebSocketServer(
+        httpServer,
+        store,
+        process.env.NODE_ENV === "test"
+          ? {
+              ...(options.pingIntervalMs === undefined
+                ? {}
+                : { pingIntervalMs: options.pingIntervalMs }),
+              ...(options.presenceTimeoutMs === undefined
+                ? {}
+                : { presenceTimeoutMs: options.presenceTimeoutMs }),
+            }
+          : {},
+      );
       return {
         app,
         close: async () => {

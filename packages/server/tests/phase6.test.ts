@@ -491,6 +491,36 @@ describe("phase 6 exports and public comfort", () => {
     }
   });
 
+  test("G6-EXP-11 applique les codes d'export configurés par l'organisateur", () => {
+    const state = canonicalState();
+    state.info.exportMeta = {
+      ...state.info.exportMeta,
+      xmlWeaponCode: "LASER",
+      fffStatusCodes: { ranked: "c", unranked: "n" },
+      xmlStatusCodes: {
+        ranked: "R",
+        unranked: "N",
+        withdrawn: "W",
+        forfeit: "X",
+        eliminated: "D",
+      },
+      fffOmitEliminated: false,
+    };
+    state.competitors.find(({ id }) => id === "durand")!.status = "eliminated";
+
+    const fff = iconv.decode(createFffExport(state, "win"), "windows-1252");
+    expect(fff).toContain("DURAND,Hugo");
+    expect(fff).toContain("MARTIN,Léa");
+    expect(fff).toContain(",c;");
+    expect(fff).toContain(",n;");
+
+    const xml = iconv.decode(createXmlFfeExport(state), "latin1");
+    expect(xml).toContain('Arme="LASER"');
+    expect(xml).toContain('Nom="DURAND"');
+    expect(xml).toContain('Statut="D"');
+    expect(xml).toContain('Statut="X"');
+  });
+
   test("publishes only fully validated passages", async () => {
     const directory = await mkdtemp(resolve(tmpdir(), "kcsl-phase6-publish-"));
     directories.push(directory);

@@ -53,7 +53,7 @@ Captures exécutées par Playwright à 1280 × 800 :
 ## 4. ▸ What to test
 
 1. Créer « Open Kata de Test », mode Kata, Dulon, National, 14/03/2026, 3 juges. Succès : le bandeau affiche ces informations et « Enregistré ».
-2. Dupliquer « Kata 2025-2026 », nommer la copie « Kata 2025-2026 (test) », passer la cellule 2 à 4 passes et l’assigner. Succès : la copie porte « Révision 2 » et les badges à confirmer FFE restent visibles.
+2. Dupliquer « Kata 2025-2026 », nommer la copie « Kata 2025-2026 (test) », passer la cellule 2 à 4 passes, modifier un barème et l’assigner. Succès : la copie porte « Révision 2 » et la liste des paramètres personnalisables reste visible.
 3. Importer `tests/fixtures/participants-kata-win.fff`. Succès : 3 pratiquants et « MARTIN Léa » sans erreur d’accent.
 4. Importer `tests/fixtures/participants-kata-bad.fff`. Succès : 1 ligne importée, 2 ignorées avec un motif pour chaque ligne.
 5. Marquer BERNARD forfait, tirer l’ordre puis placer MARTIN devant DURAND avec ↑/↓. Succès : le premier et le second passage montrent le même ordre, BERNARD n’est pas ordonné.

@@ -129,7 +129,7 @@ describe("rules profiles", () => {
     expectClose(greenCard?.value ?? NaN, 0.5);
     expectClose(greenCard?.maxOccurrences ?? NaN, 1);
     expect(
-      choreo.unconfirmed.includes("bonuses[greenCard].maxOccurrences"),
+      choreo.configurable.includes("bonuses[greenCard].maxOccurrences"),
     ).toBe(true);
     expect(choreo.vote.votedEvents).toEqual([
       "cards",

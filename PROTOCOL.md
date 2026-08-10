@@ -12,8 +12,8 @@ Conventions de ce document :
   et d'endpoints sont **fermées** : rien ne s'y ajoute sans modifier ce document.
 - Les scénarios PS-1 à PS-8 (§9) sont les **tests de contrat** de la Phase 2 : ils se
   rejouent tels quels par des clients Node simulés (TESTPLAN.md, gate G2).
-- Toute valeur non confirmée publiquement par la FFE est marquée
-  `[À CONFIRMER FFE — défaut retenu : …]` et devient un paramètre de profil de règlement.
+- Toute valeur de saison non publiée est marquée
+  `[PARAMÈTRE MODIFIABLE — valeur initiale : …]` et appartient au créateur du règlement.
 
 ---
 
@@ -492,7 +492,7 @@ export interface CompetitionState {
     level: 'regional' | 'national'; // jury bounds + aggregation depend on it (SPEC-RULES §2.5)
     judgesCount: number;      // competition parameter, NOT profile (decision 3)
     presidentScores: boolean; // competition parameter, default false (§4.4)
-                              // [À CONFIRMER FFE — défaut retenu : false]
+                              // [PARAMÈTRE MODIFIABLE — valeur initiale : false]
     status: 'setup' | 'running' | 'finished';
     demo: boolean;            // demo/training competition (START_DEMO)
     /** Optional FFE export metadata — edited via UPDATE_COMPETITION (T3), pre-filled
@@ -969,7 +969,7 @@ le client a un slot **juge** ; le passage existe ; la feuille (slot, passage) n'
 `validated` ; le passage est `running`, `paused` ou `done` (jamais `pending`).
 Le président ne note pas **par défaut** : J2–J13 depuis le slot `president` →
 `ROLE_FORBIDDEN`, sauf si le **paramètre de compétition** `info.presidentScores` est
-vrai `[À CONFIRMER FFE — défaut retenu : false, le président du jury ne tient pas de
+vrai `[PARAMÈTRE MODIFIABLE — valeur initiale : false, le président du jury ne tient pas de
 feuille de notation]`.
 
 #### J1 `CLAIM_SLOT` (judge et president)
@@ -1429,7 +1429,7 @@ export type ServerMessage = z.infer<typeof ServerMessageSchema>;
 - **Électorat gelé à l'ouverture** : **tous** les slots `judge-*` **liés** (bound) de
   la compétition à cet instant — présents ou non : un juge déconnecté ne réduit pas le
   seuil (déterminisme) —, plus le slot `president` si le paramètre de profil
-  `vote.presidentVotes` est vrai `[À CONFIRMER FFE — défaut retenu : false ; le
+  `vote.presidentVotes` est vrai `[PARAMÈTRE MODIFIABLE — valeur initiale : false ; le
   Livret 4 §4.4.3 dit « la majorité des juges l'emporte » — registre SPEC-RULES.md §8]`.
   Un juge qui prend un slot après l'ouverture ne vote pas sur ce vote.
 - **Calcul du résultat** (à la clôture non annulée) :

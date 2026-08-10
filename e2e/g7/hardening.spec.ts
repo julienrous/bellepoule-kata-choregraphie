@@ -368,7 +368,7 @@ test("G7-E2E-06 reprend après crash et rejoue l’outbox tablette", async ({
     });
     await expect(judge.getByText("1 en attente")).toHaveCount(0);
     const recovered = await snapshot(8430);
-    expect(recovered.revision).toBe(revisionBeforeCrash + 2);
+    expect(recovered.revision).toBe(revisionBeforeCrash + 3);
     expect(
       recovered.scoresheets.find(
         (sheet) =>
@@ -390,8 +390,10 @@ test("G7-E2E-06 reprend après crash et rejoue l’outbox tablette", async ({
       timeout: 12_000,
     });
     await expect(judge.getByText("1 en attente")).toHaveCount(0);
+    const recoveredAfterJournalCrash = await snapshot(8430);
+    expect(recoveredAfterJournalCrash.revision).toBe(recovered.revision + 3);
     expect(
-      (await snapshot(8430)).scoresheets.find(
+      recoveredAfterJournalCrash.scoresheets.find(
         (sheet) =>
           sheet.judgeSlotId === "judge-1" && sheet.passageId === passageId,
       )?.deductions,
@@ -399,8 +401,12 @@ test("G7-E2E-06 reprend après crash et rejoue l’outbox tablette", async ({
 
     await judge.getByRole("button", { name: /Coordination/u }).click();
     await expect(judge.getByText("1 en attente")).toHaveCount(0);
+    const recoveredAfterThirdEntry = await snapshot(8430);
+    expect(recoveredAfterThirdEntry.revision).toBe(
+      recoveredAfterJournalCrash.revision + 1,
+    );
     expect(
-      (await snapshot(8430)).scoresheets.find(
+      recoveredAfterThirdEntry.scoresheets.find(
         (sheet) =>
           sheet.judgeSlotId === "judge-1" && sheet.passageId === passageId,
       )?.deductions,
@@ -411,7 +417,9 @@ test("G7-E2E-06 reprend après crash et rejoue l’outbox tablette", async ({
       timeout: 12_000,
     });
     const recoveredAfterThreeCrashes = await snapshot(8430);
-    expect(recoveredAfterThreeCrashes.revision).toBe(revisionBeforeCrash + 4);
+    expect(recoveredAfterThreeCrashes.revision).toBe(
+      recoveredAfterThirdEntry.revision + 1,
+    );
     expect(
       recoveredAfterThreeCrashes.scoresheets.find(
         (sheet) =>

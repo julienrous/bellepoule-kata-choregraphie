@@ -103,7 +103,86 @@ function seededShuffle<T>(values: readonly T[], seed: number): T[] {
   return result;
 }
 
+const TABLE_COMMANDS = new Set<Command["kind"]>([
+  "CREATE_COMPETITION",
+  "LOAD_COMPETITION",
+  "UPDATE_COMPETITION",
+  "ASSIGN_RULES_PROFILE",
+  "IMPORT_COMPETITORS",
+  "UPSERT_COMPETITOR",
+  "REMOVE_COMPETITOR",
+  "UPSERT_TEAM",
+  "REMOVE_TEAM",
+  "SET_CHOREO_PROJECT",
+  "SET_CELL_ORDER",
+  "SET_DECLARED_CONNECTIONS",
+  "SET_RUNNING_ORDER",
+  "SET_COMPETITOR_STATUS",
+  "START_RUN",
+  "PAUSE_RUN",
+  "END_RUN",
+  "START_PASSAGE",
+  "PAUSE_PASSAGE",
+  "END_PASSAGE",
+  "TIMER_START",
+  "TIMER_STOP",
+  "TIMER_RESET",
+  "TIMER_ADJUST",
+  "SET_RECORDED_TIMES",
+  "SET_CURRENT_PHRASE",
+  "PROPOSE_CARD",
+  "PROPOSE_FIXED_PENALTY",
+  "CORRECT_SCORE",
+  "PUBLISH_RESULT",
+  "FREE_SLOT",
+  "REGENERATE_ACCESS_CODE",
+  "START_DEMO",
+  "EXIT_DEMO",
+  "OPEN_VOTE",
+]);
+const JUDGE_SCORING_COMMANDS = new Set<Command["kind"]>([
+  "SUBMIT_DEDUCTION",
+  "UNDO_LAST_DEDUCTION",
+  "REMOVE_DEDUCTION",
+  "MARK_PASS_MISSED",
+  "UNMARK_PASS_MISSED",
+  "SET_ENGAGEMENT_SCORE",
+  "SET_CONNECTION_SCORE",
+  "SET_PHRASE_SCORE",
+  "SET_ARTISTIC_SCORE",
+  "MARK_PHRASE_MISSED",
+  "UNMARK_PHRASE_MISSED",
+  "VALIDATE_SCORESHEET",
+]);
+const PRESIDENT_COMMANDS = new Set<Command["kind"]>([
+  "CLAIM_SLOT",
+  "RESOLVE_PROPOSAL",
+  "ADD_CUSTOM_CARD",
+  "OPEN_VOTE",
+  "CAST_VOTE",
+  "CLOSE_VOTE",
+]);
+
+export function commandAllowedForRole(
+  role: Role,
+  commandKind: Command["kind"],
+  presidentScores = false,
+): boolean {
+  const judgeAllowed =
+    commandKind === "CLAIM_SLOT" ||
+    commandKind === "CAST_VOTE" ||
+    JUDGE_SCORING_COMMANDS.has(commandKind);
+  return (
+    (role === "table" && TABLE_COMMANDS.has(commandKind)) ||
+    (role === "judge" && judgeAllowed) ||
+    (role === "president" &&
+      (PRESIDENT_COMMANDS.has(commandKind) ||
+        (presidentScores && JUDGE_SCORING_COMMANDS.has(commandKind))))
+  );
+}
+
 export class ApplicationStore {
+  public static readonly MAX_PROCESSED_COMMAND_IDS = 2_000;
   public state: CompetitionState | null = null;
   public readonly profiles = new Map<string, StoredProfile>();
   public readonly tokens = new Map<
@@ -114,6 +193,8 @@ export class ApplicationStore {
   public accessCode = "";
   private previousCompetitionId: string | null = null;
   private applicationQueue: Promise<void> = Promise.resolve();
+  private activeCommandKind: Command["kind"] | null = null;
+  private persistedCurrentCompetitionId: string | null = null;
   private revision = 0;
 
   public constructor(public readonly dataDirectory: string) {}
@@ -164,9 +245,14 @@ export class ApplicationStore {
     command: Command,
     context: { cmdId: string; role: Role; slotId: SlotId | null },
   ): Promise<CompetitionState | null> {
-    const operation = this.applicationQueue.then(() =>
-      this.applyNow(command, context),
-    );
+    const operation = this.applicationQueue.then(async () => {
+      this.activeCommandKind = command.kind;
+      try {
+        return await this.applyNow(command, context);
+      } finally {
+        this.activeCommandKind = null;
+      }
+    });
     this.applicationQueue = operation.then(
       () => undefined,
       () => undefined,
@@ -174,56 +260,75 @@ export class ApplicationStore {
     return operation;
   }
 
+  public updatePresence(
+    slotId: SlotId,
+    connected: boolean,
+    atMs = Date.now(),
+  ): Promise<CompetitionState | null> {
+    const operation = this.applicationQueue.then(async () => {
+      if (!this.state) return null;
+      const slot = this.state.slots.find(
+        (candidate) => candidate.slotId === slotId,
+      );
+      if (!slot) return this.state;
+      slot.connected = connected;
+      slot.lastSeenMs = atMs;
+      this.revision += 1;
+      this.state.revision = this.revision;
+      await this.persistCompetition();
+      return this.state;
+    });
+    this.applicationQueue = operation.then(
+      () => undefined,
+      () => undefined,
+    );
+    return operation;
+  }
+
+  public touchPresence(slotId: SlotId, atMs = Date.now()): void {
+    const slot = this.state?.slots.find(
+      (candidate) => candidate.slotId === slotId,
+    );
+    if (slot) slot.lastSeenMs = atMs;
+  }
+
+  private rememberCommandId(cmdId: string): void {
+    if (this.processedCommandIds.has(cmdId)) return;
+    this.processedCommandIds.add(cmdId);
+    while (
+      this.processedCommandIds.size > ApplicationStore.MAX_PROCESSED_COMMAND_IDS
+    ) {
+      const oldest = this.processedCommandIds.values().next().value as
+        string | undefined;
+      if (oldest === undefined) break;
+      this.processedCommandIds.delete(oldest);
+    }
+  }
+
   private async applyNow(
     command: Command,
     context: { cmdId: string; role: Role; slotId: SlotId | null },
   ): Promise<CompetitionState | null> {
-    if (context.role === "public") {
+    const allowed = commandAllowedForRole(
+      context.role,
+      command.kind,
+      this.state?.info.presidentScores === true,
+    );
+    if (!allowed) {
       throw new CommandError(
         "ROLE_FORBIDDEN",
-        "L’écran public est en lecture seule.",
-      );
-    }
-    if (
-      context.role !== "table" &&
-      ![
-        "CLAIM_SLOT",
-        "SUBMIT_DEDUCTION",
-        "UNDO_LAST_DEDUCTION",
-        "REMOVE_DEDUCTION",
-        "MARK_PASS_MISSED",
-        "UNMARK_PASS_MISSED",
-        "SET_ENGAGEMENT_SCORE",
-        "SET_CONNECTION_SCORE",
-        "SET_PHRASE_SCORE",
-        "SET_ARTISTIC_SCORE",
-        "MARK_PHRASE_MISSED",
-        "UNMARK_PHRASE_MISSED",
-        "VALIDATE_SCORESHEET",
-        "RESOLVE_PROPOSAL",
-        "ADD_CUSTOM_CARD",
-        "OPEN_VOTE",
-        "CAST_VOTE",
-        "CLOSE_VOTE",
-      ].includes(command.kind)
-    ) {
-      throw new CommandError(
-        "ROLE_FORBIDDEN",
-        "Cette action n’est pas autorisée pour ce rôle.",
-      );
-    }
-    if (context.role === "table" && command.kind === "CLAIM_SLOT") {
-      throw new CommandError(
-        "ROLE_FORBIDDEN",
-        "La table ne peut pas réclamer un slot de juge.",
+        context.role === "public"
+          ? "L’écran public est en lecture seule."
+          : "Cette action n’est pas autorisée pour ce rôle.",
       );
     }
 
     if (command.kind === "REGENERATE_ACCESS_CODE") {
       this.accessCode = this.generateAccessCode();
-      this.processedCommandIds.add(context.cmdId);
       if (this.state) await this.appendEvent(context, command);
+      this.rememberCommandId(context.cmdId);
       await this.persistSession();
+      await this.rotateJournal();
       return this.state;
     }
 
@@ -255,7 +360,9 @@ export class ApplicationStore {
         this.state = null;
         await rm(join(this.dataDirectory, "current.json"), { force: true });
       }
-      this.processedCommandIds.add(context.cmdId);
+      this.rememberCommandId(context.cmdId);
+      await this.persistSession();
+      await this.rotateJournal();
       return this.state;
     }
 
@@ -326,7 +433,8 @@ export class ApplicationStore {
     state.revision = this.revision;
     await this.appendEvent(context, command);
     await this.persistCompetition();
-    this.processedCommandIds.add(context.cmdId);
+    this.rememberCommandId(context.cmdId);
+    await this.rotateJournal();
     return state;
   }
 
@@ -2361,7 +2469,7 @@ export class ApplicationStore {
     );
     await appendFile(
       path,
-      `${JSON.stringify({ atMs: Date.now(), revision: this.state.revision, ...context, cmd: command })}\n`,
+      `${JSON.stringify({ atMs: Date.now(), revision: this.state.revision, ...context, cmd: command, state: this.state })}\n`,
       { encoding: "utf8", flush: true },
     );
     if (
@@ -2375,9 +2483,33 @@ export class ApplicationStore {
     }
   }
 
-  private async atomicJson(path: string, value: unknown): Promise<void> {
+  private async atomicJson(
+    path: string,
+    value: unknown,
+    durable = true,
+  ): Promise<void> {
     const temporary = `${path}.${randomUUID()}.tmp`;
-    await writeFile(temporary, JSON.stringify(value, null, 2), "utf8");
+    const content = JSON.stringify(value, null, 2);
+    const crashDuringSnapshot =
+      process.env.NODE_ENV === "test" &&
+      process.env.KCSL_TEST_CRASH_POINT === "mid-snapshot-before-rename" &&
+      path.includes("competition-") &&
+      (process.env.KCSL_TEST_CRASH_COMMAND === undefined ||
+        process.env.KCSL_TEST_CRASH_COMMAND === this.activeCommandKind);
+    await writeFile(
+      temporary,
+      crashDuringSnapshot
+        ? content.slice(0, Math.ceil(content.length / 2))
+        : content,
+      {
+        encoding: "utf8",
+        flush: durable,
+      },
+    );
+    if (crashDuringSnapshot) {
+      process.kill(process.pid, "SIGKILL");
+      await new Promise<never>(() => undefined);
+    }
     for (let attempt = 0; ; attempt += 1) {
       try {
         await rename(temporary, path);
@@ -2403,10 +2535,30 @@ export class ApplicationStore {
     await this.atomicJson(
       join(this.dataDirectory, `competition-${this.state.competitionId}.json`),
       this.state,
+      false,
     );
-    await this.atomicJson(join(this.dataDirectory, "current.json"), {
-      competitionId: this.state.competitionId,
-    });
+    if (this.persistedCurrentCompetitionId !== this.state.competitionId) {
+      await this.atomicJson(join(this.dataDirectory, "current.json"), {
+        competitionId: this.state.competitionId,
+      });
+      this.persistedCurrentCompetitionId = this.state.competitionId;
+    }
+  }
+
+  private async rotateJournal(): Promise<void> {
+    if (!this.state) return;
+    const path = join(
+      this.dataDirectory,
+      `events-${this.state.competitionId}.jsonl`,
+    );
+    const lines = (await readFile(path, "utf8").catch(() => ""))
+      .split(/\r?\n/u)
+      .filter(Boolean);
+    if (lines.length <= ApplicationStore.MAX_PROCESSED_COMMAND_IDS) return;
+    const previous = `${path}.1`;
+    await rm(previous, { force: true });
+    await rename(path, previous);
+    await writeFile(path, "", { encoding: "utf8", flush: true });
   }
 
   private async persistProfile(profile: RulesProfile): Promise<void> {
@@ -2443,7 +2595,7 @@ export class ApplicationStore {
     this.accessCode = existing?.accessCode ?? this.generateAccessCode();
     this.previousCompetitionId = existing?.previousCompetitionId ?? null;
     for (const cmdId of existing?.processedCommandIds ?? []) {
-      this.processedCommandIds.add(cmdId);
+      this.rememberCommandId(cmdId);
     }
     for (const [token, binding] of existing?.tokens ?? []) {
       this.tokens.set(token, binding);
@@ -2476,15 +2628,43 @@ export class ApplicationStore {
     )
       .then((text) => JSON.parse(text) as { competitionId: string })
       .catch(() => null);
-    if (current)
+    if (current) {
+      this.persistedCurrentCompetitionId = current.competitionId;
       await this.loadCompetition(current.competitionId).catch(() => undefined);
+    }
   }
 
   private async loadCompetition(id: string): Promise<void> {
     const path = join(this.dataDirectory, `competition-${id}.json`);
-    const loaded = await readFile(path, "utf8")
+    let loaded = await readFile(path, "utf8")
       .then((text) => JSON.parse(text) as CompetitionState)
       .catch(() => null);
+    const journalPath = join(this.dataDirectory, `events-${id}.jsonl`);
+    const events = `${await readFile(`${journalPath}.1`, "utf8").catch(() => "")}${await readFile(journalPath, "utf8").catch(() => "")}`;
+    for (const line of events.split(/\r?\n/u).filter(Boolean)) {
+      try {
+        const event = JSON.parse(line) as {
+          cmdId?: string;
+          revision?: number;
+          state?: CompetitionState;
+        };
+        if (
+          event.state?.schemaVersion === 1 &&
+          typeof event.revision === "number" &&
+          (!loaded || event.revision > loaded.revision)
+        )
+          loaded = event.state;
+        if (
+          event.cmdId &&
+          typeof event.revision === "number" &&
+          loaded &&
+          event.revision <= loaded.revision
+        )
+          this.rememberCommandId(event.cmdId);
+      } catch {
+        // Une dernière ligne tronquée est ignorée ; le dernier état complet reste valide.
+      }
+    }
     if (!loaded || loaded.schemaVersion !== 1)
       throw new CommandError(
         "UNKNOWN_TARGET",
@@ -2492,25 +2672,6 @@ export class ApplicationStore {
       );
     this.state = loaded;
     this.revision = Math.max(this.revision, loaded.revision);
-    const events = await readFile(
-      join(this.dataDirectory, `events-${id}.jsonl`),
-      "utf8",
-    ).catch(() => "");
-    for (const line of events.split(/\r?\n/u).filter(Boolean)) {
-      try {
-        const event = JSON.parse(line) as {
-          cmdId?: string;
-          revision?: number;
-        };
-        if (
-          event.cmdId &&
-          typeof event.revision === "number" &&
-          event.revision <= loaded.revision
-        )
-          this.processedCommandIds.add(event.cmdId);
-      } catch {
-        // A truncated final journal line is ignored; the atomic snapshot remains valid.
-      }
-    }
+    await this.persistCompetition();
   }
 }

@@ -13,6 +13,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { parseChoreoCsv, parseFff, type ImportReport } from "./lib/importers";
 import { useTableConnection } from "./lib/table-client";
+import { RulesProfileEditor } from "./RulesProfileEditor";
 
 type View =
   | "competition"
@@ -417,7 +418,6 @@ function ProfilesPanel({
       .then((response) => response.json())
       .then(setProfile);
   }, [selectedId]);
-  const cells = profile?.units.kind === "fixedCells" ? profile.units.cells : [];
   async function duplicate(): Promise<void> {
     const response = await fetch(`/api/profiles/${selectedId}/duplicate`, {
       method: "POST",
@@ -520,54 +520,30 @@ function ProfilesPanel({
                 </div>
                 {profile.builtin && <span className="badge">Officiel</span>}
               </div>
-              <div className="unconfirmed">
-                <strong>Points à confirmer FFE</strong>
+              <div className="configurable-parameters">
+                <strong>Paramètres personnalisables du règlement</strong>
+                <p>
+                  Les valeurs du profil officiel sont des valeurs initiales. La
+                  personne qui crée le règlement peut les adapter après
+                  duplication.
+                </p>
                 <div>
-                  {profile.unconfirmed.slice(0, 8).map((path) => (
+                  {profile.configurable.map((path) => (
                     <span
-                      className="wait-chip"
+                      className="badge"
                       key={path}
-                      title={`Valeur par défaut retenue : ${path}`}
+                      title={`Paramètre enregistré dans le règlement : ${path}`}
                     >
                       {path}
                     </span>
                   ))}
                 </div>
               </div>
-              <Field label="Nom du profil">
-                <input
-                  value={profile.name}
-                  disabled={profile.builtin}
-                  onChange={(event) =>
-                    setProfile({ ...profile, name: event.target.value })
-                  }
-                />
-              </Field>
-              {cells.length > 0 && (
-                <div className="editable-table">
-                  <h4>Cellules et nombre de passes</h4>
-                  {cells.map((cell, index) => (
-                    <label key={cell.id}>
-                      <span>{cell.label}</span>
-                      <input
-                        type="number"
-                        min="1"
-                        value={cell.passCount}
-                        disabled={profile.builtin}
-                        onChange={(event) => {
-                          if (profile.units.kind !== "fixedCells") return;
-                          const next = structuredClone(profile);
-                          if (next.units.kind === "fixedCells")
-                            next.units.cells[index]!.passCount = Number(
-                              event.target.value,
-                            );
-                          setProfile(next);
-                        }}
-                      />
-                    </label>
-                  ))}
-                </div>
-              )}
+              <RulesProfileEditor
+                disabled={profile.builtin}
+                profile={profile}
+                onChange={setProfile}
+              />
               <div className="button-row">
                 {profile.builtin ? (
                   <Button variant="primary" onClick={() => void duplicate()}>
@@ -2365,6 +2341,19 @@ function ExportsPanel({
               dtReferentAsl: String(data.get("dtReferentAsl") ?? ""),
               sexe: String(data.get("sexe") ?? "mixte") as "mixte" | "H" | "F",
               titreLong: String(data.get("titreLong") ?? ""),
+              xmlWeaponCode: String(data.get("xmlWeaponCode") ?? "SL"),
+              fffStatusCodes: {
+                ranked: String(data.get("fffStatusRanked") ?? "t"),
+                unranked: String(data.get("fffStatusUnranked") ?? "p"),
+              },
+              xmlStatusCodes: {
+                ranked: String(data.get("xmlStatusRanked") ?? "Q"),
+                unranked: String(data.get("xmlStatusUnranked") ?? "A"),
+                withdrawn: String(data.get("xmlStatusWithdrawn") ?? "A"),
+                forfeit: String(data.get("xmlStatusForfeit") ?? "F"),
+                eliminated: String(data.get("xmlStatusEliminated") ?? "E"),
+              },
+              fffOmitEliminated: data.get("fffOmitEliminated") === "on",
             },
           });
         }}
@@ -2405,6 +2394,12 @@ function ExportsPanel({
               <option value="F">Femmes</option>
             </select>
           </Field>
+          <Field label="Code arme XML">
+            <input
+              name="xmlWeaponCode"
+              defaultValue={meta.xmlWeaponCode ?? "SL"}
+            />
+          </Field>
         </div>
         <label className="check-field">
           <input
@@ -2414,6 +2409,65 @@ function ExportsPanel({
           />{" "}
           Compétition qualificative
         </label>
+        <details className="export-mapping">
+          <summary>Correspondance des statuts FFE</summary>
+          <p>
+            Ces codes sont enregistrés avec la compétition et appliqués aux
+            fichiers .fff et XML.
+          </p>
+          <div className="form-grid">
+            <Field label=".fff classé">
+              <input
+                name="fffStatusRanked"
+                defaultValue={meta.fffStatusCodes?.ranked ?? "t"}
+              />
+            </Field>
+            <Field label=".fff non classé">
+              <input
+                name="fffStatusUnranked"
+                defaultValue={meta.fffStatusCodes?.unranked ?? "p"}
+              />
+            </Field>
+            <Field label="XML classé">
+              <input
+                name="xmlStatusRanked"
+                defaultValue={meta.xmlStatusCodes?.ranked ?? "Q"}
+              />
+            </Field>
+            <Field label="XML non classé">
+              <input
+                name="xmlStatusUnranked"
+                defaultValue={meta.xmlStatusCodes?.unranked ?? "A"}
+              />
+            </Field>
+            <Field label="XML abandon">
+              <input
+                name="xmlStatusWithdrawn"
+                defaultValue={meta.xmlStatusCodes?.withdrawn ?? "A"}
+              />
+            </Field>
+            <Field label="XML forfait">
+              <input
+                name="xmlStatusForfeit"
+                defaultValue={meta.xmlStatusCodes?.forfeit ?? "F"}
+              />
+            </Field>
+            <Field label="XML éliminé">
+              <input
+                name="xmlStatusEliminated"
+                defaultValue={meta.xmlStatusCodes?.eliminated ?? "E"}
+              />
+            </Field>
+          </div>
+          <label className="check-field">
+            <input
+              name="fffOmitEliminated"
+              type="checkbox"
+              defaultChecked={meta.fffOmitEliminated ?? true}
+            />{" "}
+            Omettre les éliminés du fichier .fff
+          </label>
+        </details>
         <Button type="submit">Enregistrer les métadonnées</Button>
       </form>
       <div className="export-grid">

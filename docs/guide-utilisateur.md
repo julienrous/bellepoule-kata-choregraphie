@@ -56,12 +56,19 @@ Faites ces réglages avant l’arrivée du jury :
 1. Cliquez sur **Nouvelle compétition** et renseignez nom, mode, catégorie, niveau, date et
    nombre de juges.
 2. Dans **Règlements**, assignez le profil de la saison. Ne modifiez pas un profil officiel le
-   jour de l’épreuve ; utilisez une copie validée à l’avance si nécessaire.
+   jour de l’épreuve ; utilisez une copie préparée à l’avance si nécessaire. Pour créer votre
+   règlement, cliquez sur **Dupliquer pour la saison suivante**, puis réglez les catégories, le
+   nombre de cellules ou phrases, les passes, les critères, leurs points, les durées, le jury,
+   les sanctions, les votes et les départages. Enregistrez, puis assignez cette copie à la
+   compétition. La FFE ou l'organisateur choisit ces valeurs : l'application ne demande aucune
+   confirmation externe.
 3. Dans **Participants**, importez le fichier `.fff` en kata ou le CSV en chorégraphie. Lisez
    le rapport des lignes ignorées et corrigez-les avant de continuer.
 4. Vérifiez chaque participant, équipe, statut et projet chorégraphique.
 5. Dans **Ordres de passage**, effectuez le tirage puis contrôlez les deux passages kata.
 6. Vérifiez que l’état en haut de l’écran indique **Enregistré**.
+
+![Éditeur réel d'un règlement personnalisable](gates/g3/profile-editor.png)
 
 ## 5. Connecter les juges et le président
 
@@ -142,5 +149,6 @@ fichiers JSON ou JSONL à la main. Les fichiers principaux sont :
 - `server-session.json` : appairages et déduplication ;
 - `profile-….json` : profils de règlement personnalisés.
 
-Les captures de ce guide ont été prises le 10 août 2026 depuis le portable Windows 0.1.0
-packagé, et non depuis le mode de développement.
+Les captures réseau ont été prises le 10 août 2026 depuis le portable Windows 0.1.0 packagé.
+La capture de l'éditeur provient du bundle de production exécuté par la recette E2E. Aucune
+capture ne vient du serveur Vite de développement.

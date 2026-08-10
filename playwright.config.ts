@@ -1,4 +1,8 @@
 import { defineConfig } from "@playwright/test";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+
+const runtimeDataDirectory = resolve(tmpdir(), "kcsl-e2e-runtime-data");
 
 export default defineConfig({
   testDir: "./e2e",
@@ -14,7 +18,7 @@ export default defineConfig({
   webServer: {
     command: "node packages/server/dist/standalone.js",
     env: {
-      KCSL_DATA_DIR: "test-results/runtime-data",
+      KCSL_DATA_DIR: runtimeDataDirectory,
     },
     reuseExistingServer: false,
     stderr: "pipe",

@@ -9,7 +9,7 @@ export const KATA_2025_2026_PROFILE = {
   sourceRegulation: "Livret 5 v.Juin25 + Corpus d'évaluation technique",
   revision: 1,
   builtin: true,
-  unconfirmed: [
+  configurable: [
     "units.cellValuePolicy",
     "units.cells[].passCount",
     "units.passValuePolicy",
