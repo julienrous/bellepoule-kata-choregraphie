@@ -1,4 +1,4 @@
-import { APP_NAME } from "@kcsl/shared";
+import { APP_NAME } from "@kcsl/shared/app";
 
 const surfaceLabels: Record<string, string> = {
   "/j": "Juge",

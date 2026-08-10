@@ -1,3 +1,2 @@
-export const APP_NAME = "Kata-Choregraphie-SL" as const;
-
+export * from "./app.js";
 export * from "./rules/index.js";
