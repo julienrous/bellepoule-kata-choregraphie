@@ -75,7 +75,10 @@ async function snapshot(port: number): Promise<CompetitionState> {
   });
 }
 
-async function startCrashServer(dataDirectory: string): Promise<ChildProcess> {
+async function startCrashServer(
+  dataDirectory: string,
+  crashAfterCommand?: Command["kind"],
+): Promise<ChildProcess> {
   const child = spawn(
     process.execPath,
     ["packages/server/dist/standalone.js"],
@@ -85,6 +88,13 @@ async function startCrashServer(dataDirectory: string): Promise<ChildProcess> {
         ...process.env,
         KCSL_DATA_DIR: dataDirectory,
         KCSL_PORT: "8430",
+        ...(crashAfterCommand === undefined
+          ? {}
+          : {
+              NODE_ENV: "test",
+              KCSL_TEST_CRASH_COMMAND: crashAfterCommand,
+              KCSL_TEST_CRASH_POINT: "after-journal-before-snapshot",
+            }),
       },
       stdio: "ignore",
     },
@@ -365,6 +375,49 @@ test("G7-E2E-06 reprend après crash et rejoue l’outbox tablette", async ({
           sheet.judgeSlotId === "judge-1" && sheet.passageId === passageId,
       )?.deductions,
     ).toHaveLength(1);
+
+    await killServer(server);
+    server = await startCrashServer(dataDirectory, "SUBMIT_DEDUCTION");
+    await expect(judge.getByText(/Reconnecté|Connecté/u).first()).toBeVisible({
+      timeout: 12_000,
+    });
+    await judge.getByRole("button", { name: /Posture/u }).click();
+    await expect(judge.getByText(/Hors ligne/u)).toBeVisible();
+    await expect(judge.getByText("1 en attente")).toBeVisible();
+
+    server = await startCrashServer(dataDirectory);
+    await expect(judge.getByText(/Reconnecté|Connecté/u).first()).toBeVisible({
+      timeout: 12_000,
+    });
+    await expect(judge.getByText("1 en attente")).toHaveCount(0);
+    expect(
+      (await snapshot(8430)).scoresheets.find(
+        (sheet) =>
+          sheet.judgeSlotId === "judge-1" && sheet.passageId === passageId,
+      )?.deductions,
+    ).toHaveLength(2);
+
+    await judge.getByRole("button", { name: /Coordination/u }).click();
+    await expect(judge.getByText("1 en attente")).toHaveCount(0);
+    expect(
+      (await snapshot(8430)).scoresheets.find(
+        (sheet) =>
+          sheet.judgeSlotId === "judge-1" && sheet.passageId === passageId,
+      )?.deductions,
+    ).toHaveLength(3);
+    await killServer(server);
+    server = await startCrashServer(dataDirectory);
+    await expect(judge.getByText(/Reconnecté|Connecté/u).first()).toBeVisible({
+      timeout: 12_000,
+    });
+    const recoveredAfterThreeCrashes = await snapshot(8430);
+    expect(recoveredAfterThreeCrashes.revision).toBe(revisionBeforeCrash + 4);
+    expect(
+      recoveredAfterThreeCrashes.scoresheets.find(
+        (sheet) =>
+          sheet.judgeSlotId === "judge-1" && sheet.passageId === passageId,
+      )?.deductions,
+    ).toHaveLength(3);
 
     const table = await context.newPage();
     await table.goto("http://127.0.0.1:8430/table");

@@ -1,18 +1,52 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { afterEach, describe, expect, test } from "vitest";
 
-import { startServer, type RunningServer } from "../src/server.js";
+import { selectLanIp, startServer, type RunningServer } from "../src/server.js";
 import { ApplicationStore } from "../src/store.js";
 
 const execFileAsync = promisify(execFile);
 const repositoryRoot = resolve(import.meta.dirname, "../../..");
 const runningServers: RunningServer[] = [];
 const directories: string[] = [];
+
+test("G7-PKG-04 privilégie le LAN physique aux interfaces virtuelles", () => {
+  expect(
+    selectLanIp({
+      Tailscale: [
+        {
+          address: "100.97.159.115",
+          cidr: "100.97.159.115/32",
+          family: "IPv4",
+          internal: false,
+          mac: "00:00:00:00:00:00",
+        },
+      ],
+      "vEthernet (WSL)": [
+        {
+          address: "172.19.192.1",
+          cidr: "172.19.192.1/20",
+          family: "IPv4",
+          internal: false,
+          mac: "00:15:5d:c2:eb:6b",
+        },
+      ],
+      Ethernet: [
+        {
+          address: "192.168.1.10",
+          cidr: "192.168.1.10/24",
+          family: "IPv4",
+          internal: false,
+          mac: "2c:f0:5d:82:e9:be",
+        },
+      ],
+    }),
+  ).toBe("192.168.1.10");
+});
 
 afterEach(async () => {
   await Promise.all(runningServers.splice(0).map((server) => server.close()));
@@ -131,6 +165,63 @@ describe("phase seven packaging and hardening", () => {
     });
     expect(restarted.processedCommandIds.has("persisted-command")).toBe(true);
     expect(restarted.state?.info.name).toBe("Reprise G7");
+  });
+
+  test("G7-E2E-06 rejoue une commande journalisée avant le snapshot", async () => {
+    const directory = await mkdtemp(resolve(tmpdir(), "kcsl-phase7-wal-"));
+    directories.push(directory);
+    const first = new ApplicationStore(directory);
+    await first.initialize();
+    const state = await first.apply(
+      {
+        kind: "CREATE_COMPETITION",
+        name: "Avant crash",
+        mode: "kata",
+        category: "Senior",
+        date: "2026-08-10",
+        level: "national",
+        judgesCount: 3,
+      },
+      { cmdId: "committed", role: "table", slotId: null },
+    );
+    const eventPath = resolve(
+      directory,
+      `events-${state!.competitionId}.jsonl`,
+    );
+    const existingEvents = await readFile(eventPath, "utf8");
+    await writeFile(
+      eventPath,
+      `${existingEvents}${JSON.stringify({
+        atMs: Date.now(),
+        revision: state!.revision + 1,
+        cmdId: "pending-after-journal",
+        role: "table",
+        slotId: null,
+        cmd: { kind: "UPDATE_COMPETITION", name: "Après rejeu" },
+      })}\n`,
+      "utf8",
+    );
+    const orphan = resolve(
+      directory,
+      "competition-orphan.json.12345678-1234-1234-1234-123456789abc.tmp",
+    );
+    await writeFile(orphan, "incomplet", "utf8");
+
+    const restarted = new ApplicationStore(directory);
+    await restarted.initialize();
+    expect(restarted.processedCommandIds.has("committed")).toBe(true);
+    expect(restarted.processedCommandIds.has("pending-after-journal")).toBe(
+      false,
+    );
+    await expect(readFile(orphan, "utf8")).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+
+    const recovered = await restarted.apply(
+      { kind: "UPDATE_COMPETITION", name: "Après rejeu" },
+      { cmdId: "pending-after-journal", role: "table", slotId: null },
+    );
+    expect(recovered?.info.name).toBe("Après rejeu");
   });
 
   test("G7-A11Y-01 keeps every informative token pair above 4.5:1", async () => {

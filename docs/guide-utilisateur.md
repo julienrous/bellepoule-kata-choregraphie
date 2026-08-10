@@ -1,88 +1,146 @@
 # Guide utilisateur — Kata · Chorégraphie
 
-Ce guide accompagne la version 0.1.0 de l’application. Elle fonctionne sans internet :
-le PC de la table de marque et les tablettes communiquent uniquement sur le réseau Wi-Fi
-local de la salle.
+Ce guide est écrit pour la bénévole qui tient la table de marque. L’application fonctionne
+sans internet : le PC et les tablettes communiquent uniquement par le routeur Wi-Fi local de
+la salle.
 
-## 1. Installer sur le PC de la table
+> Important : faites une répétition complète avant le jour J. Gardez une copie des exports et
+> du dossier de sauvegarde à la fin de l’épreuve.
 
-### Windows 10 ou 11
+## 1. Installer l’application
 
-1. Téléchargez `Kata-Choregraphie-SL-Setup-0.1.0-x64.exe`.
-2. Double-cliquez sur le fichier et acceptez la demande Windows.
-3. Suivez l’assistant. L’installation ajoute automatiquement au pare-feu Windows la règle
-   nécessaire sur le réseau privé, pour les ports 8420 à 8430.
+### Windows 10 ou 11 — installation recommandée
+
+1. Copiez `Kata-Choregraphie-SL-Setup-0.1.0-x64.exe` sur le PC de la table.
+2. Double-cliquez dessus, acceptez la demande Windows, puis suivez l’assistant.
+3. L’installateur doit ajouter la règle pare-feu privée pour les ports 8420 à 8430.
 4. Lancez **Kata-Choregraphie-SL** depuis le menu Démarrer.
 
-La version `Kata-Choregraphie-SL-Portable-0.1.0-x64.exe` peut être lancée sans installation.
-Si Windows demande une autorisation réseau au premier démarrage, cochez **Réseaux privés**
-puis choisissez **Autoriser l’accès**.
+La variante `Kata-Choregraphie-SL-Portable-0.1.0-x64.exe` ne s’installe pas et démarre sans
+droits administrateur. Si Windows demande une autorisation réseau, cochez seulement
+**Réseaux privés**, puis **Autoriser l’accès**.
 
-### Linux Ubuntu LTS
+### Linux
 
-- AppImage : rendez le fichier exécutable dans ses propriétés, puis double-cliquez dessus.
-- Debian/Ubuntu : installez le fichier `.deb`, puis ouvrez **Kata-Choregraphie-SL** depuis
-  le menu des applications.
+- AppImage : rendez le fichier exécutable dans ses propriétés, puis ouvrez-le.
+- Debian ou Ubuntu : installez le fichier `.deb`, puis ouvrez **Kata-Choregraphie-SL** dans le
+  menu des applications.
 
-## 2. Préparer la salle avant l’arrivée du jury
+## 2. Premier lancement
 
-1. Branchez le routeur Wi-Fi dédié. Aucune connexion internet n’est nécessaire.
-2. Connectez le PC et toutes les tablettes au même nom de réseau.
-3. Dans Windows, ouvrez **Paramètres → Réseau et Internet → Wi-Fi → Propriétés** et vérifiez
-   que le profil est **Réseau privé**.
-4. Sur chaque tablette, réglez la mise en veille sur **15 à 30 minutes**.
-5. Laissez les tablettes **en charge** pendant l’épreuve.
-6. Sur Android, désactivez l’optimisation batterie pour le navigateur utilisé.
-7. Dans un routeur ou un point d’accès, désactivez « Isolation AP », « Client isolation »
-   et le mode réseau invités : ces options empêchent les appareils de se parler.
+La première page propose **Nouvelle compétition**. Après une fermeture ou un incident, elle
+propose en priorité **Reprendre la compétition en cours** : choisissez toujours **Reprendre**,
+jamais une nouvelle compétition, pour retrouver l’épreuve commencée.
 
-## 3. Créer ou reprendre une compétition
+![Premier lancement du portable Windows](guide/01-accueil-portable-windows.png)
 
-Au démarrage, l’application propose en priorité **Reprendre la compétition en cours** si
-un état existe. Utilisez ce bouton après une fermeture ou un redémarrage imprévu : les
-passages, feuilles, corrections et l’ordre de passage sont restaurés.
+## 3. Préparer le routeur et les tablettes
 
-Pour une nouvelle compétition, choisissez **Nouvelle compétition**, renseignez le mode,
-la catégorie, la date et le nombre de juges, puis assignez le règlement de la saison.
+Faites ces réglages avant l’arrivée du jury :
 
-![Écran de préparation](gates/g3/profile-editor.png)
+1. Branchez le routeur Wi-Fi dédié sur secteur. Internet n’est pas nécessaire.
+2. Donnez au réseau un nom facile à reconnaître et un mot de passe simple à dicter.
+3. Désactivez **Isolation AP**, **Client isolation** et le **réseau invités** dans le routeur.
+4. Connectez le PC et les six tablettes au même réseau.
+5. Sous Windows, ouvrez **Paramètres → Réseau et Internet → Wi-Fi/Ethernet → Propriétés** et
+   choisissez **Réseau privé**.
+6. Sur chaque tablette, réglez la mise en veille sur 15 à 30 minutes.
+7. Chargez toutes les tablettes à 100 %, branchez-les pendant l’épreuve et gardez au moins un
+   chargeur de secours.
+8. Désactivez le mode économie d’énergie. Sur Android, désactivez aussi l’optimisation batterie
+   du navigateur.
+9. Fermez les onglets inutiles et ouvrez un seul onglet de l’application par tablette.
 
-## 4. Connecter les juges
+## 4. Préparer la compétition
 
-1. Dans le menu **Jour J**, ouvrez **Appairage**.
-2. Faites scanner le grand QR code par chaque juge. En secours, la personne peut saisir
-   l’adresse affichée puis le code à six caractères.
-3. Chaque juge choisit sa place ; le président choisit **Président**.
-4. Avant de commencer, vérifiez que toutes les places sont marquées **Pris** et connectées.
+1. Cliquez sur **Nouvelle compétition** et renseignez nom, mode, catégorie, niveau, date et
+   nombre de juges.
+2. Dans **Règlements**, assignez le profil de la saison. Ne modifiez pas un profil officiel le
+   jour de l’épreuve ; utilisez une copie validée à l’avance si nécessaire.
+3. Dans **Participants**, importez le fichier `.fff` en kata ou le CSV en chorégraphie. Lisez
+   le rapport des lignes ignorées et corrigez-les avant de continuer.
+4. Vérifiez chaque participant, équipe, statut et projet chorégraphique.
+5. Dans **Ordres de passage**, effectuez le tirage puis contrôlez les deux passages kata.
+6. Vérifiez que l’état en haut de l’écran indique **Enregistré**.
 
-![Écran QR et présence du jury](gates/g7/pairing.png)
+## 5. Connecter les juges et le président
 
-Le bouton **Libérer** révoque une tablette remplacée sans supprimer ses notes. Le bouton
-**Régénérer le code** bloque l’ancien code, mais les tablettes déjà appairées restent
-connectées.
+1. Ouvrez **Jour J → Appairage**.
+2. Faites scanner le QR à chaque tablette. En secours, saisissez l’adresse affichée en entier
+   dans la barre d’adresse du navigateur, puis le code à six caractères.
+3. Chaque juge choisit sa place. Le président choisit **Président**.
+4. Vérifiez les prénoms et attendez que toutes les places soient connectées avant le premier
+   passage.
 
-## 5. En cas de coupure ou de crash
+![QR d’appairage servi par l’application packagée](guide/02-appairage-qr-lan.png)
 
-- Une tablette hors ligne conserve ses saisies et les renvoie dans l’ordre dès son retour.
-- Après une mise en veille, revenez simplement au navigateur : la reconnexion est
-  automatique.
-- Si l’application PC s’arrête, relancez-la puis choisissez **Reprendre**. Les tablettes
-  déjà appairées se rattachent avec leur place précédente.
-- Ne créez pas une nouvelle compétition pour résoudre une coupure réseau.
+![Adresse LAN et code de secours](guide/03-adresse-code-appairage.png)
 
-## 6. Si une tablette ne se connecte pas
+Le bouton **Libérer** remplace une tablette sans effacer la feuille de sa place. Le bouton
+**Régénérer le code** invalide uniquement le code d’entrée ; les tablettes déjà appairées
+restent connectées.
 
-L’écran d’appairage lance lui-même un test réseau. En cas d’échec, ouvrez le lien
-**Aide pare-feu et Wi-Fi**, puis contrôlez le profil privé Windows, la règle pare-feu et
-l’isolation AP.
+## 6. Dérouler la compétition
 
-![Aide réseau intégrée](gates/g7/network-help.png)
+Pour chaque passage :
 
-Vous pouvez également essayer l’adresse affichée sous le QR dans le navigateur de la
-tablette. Elle doit commencer par `http://` et finir par `/j`.
+1. La table choisit le passage et clique sur **Lancer le passage**.
+2. Les juges vérifient le bon compétiteur ou la bonne équipe avant de saisir.
+3. Les juges saisissent leurs retraits ou notes, relisent, puis valident leur feuille.
+4. Le président traite les cartons, propositions et votes affichés en attente.
+5. La table ne termine le passage qu’après avoir contrôlé les feuilles attendues.
+6. Dans **Résultats**, contrôlez la note, le statut et le classement avant publication.
+7. Si une correction est indispensable, saisissez un motif précis : elle restera dans le
+   journal d’audit.
+8. À la fin, ouvrez **Exports** et enregistrez les formats nécessaires ainsi que le PDF du
+   classement. Conservez aussi le journal d’audit.
 
-## 7. Fin de compétition et exports
+## 7. Si une tablette se déconnecte
 
-Dans **Résultats**, vérifiez le classement et les statuts. Dans **Exports**, téléchargez
-les fichiers requis (`.fff`, XML FFE, `.xlsx`, PDF et JSON national). Conservez aussi le
-PDF du classement et le journal d’audit avec les documents de l’épreuve.
+1. Ne rechargez pas la page et ne changez pas de place immédiatement.
+2. Vérifiez que la tablette n’est pas en veille et qu’elle est toujours sur le Wi-Fi du
+   routeur.
+3. Les saisies faites avec la bannière **Hors ligne** restent en attente et repartent dans
+   l’ordre à la reconnexion. Attendez que le compteur revienne à zéro.
+4. Si la tablette est inutilisable, prenez une tablette de secours, ouvrez le QR, choisissez la
+   même place avec la reprise forcée, puis confirmez côté table. La feuille déjà saisie reste
+   attachée à la place.
+5. Ne créez jamais une nouvelle compétition pour résoudre une coupure.
+
+## 8. Si aucune tablette ne se connecte
+
+L’écran d’appairage lance un auto-test. Ouvrez **Aide pare-feu et Wi-Fi**, puis contrôlez le
+réseau privé Windows, la règle pare-feu, le même nom de Wi-Fi et l’absence d’isolation des
+clients. Essayez ensuite l’adresse affichée sous le QR, qui doit commencer par `http://` et se
+terminer par `/j`.
+
+![Aide réseau intégrée de l’application packagée](guide/04-aide-reseau.png)
+
+## 9. Si l’application PC s’arrête
+
+1. Relancez l’application.
+2. Cliquez sur **Reprendre la compétition en cours**.
+3. Attendez la reconnexion automatique des tablettes et le retour à zéro des saisies en
+   attente.
+4. Contrôlez le dernier passage et les dernières feuilles avant de reprendre l’épreuve.
+
+## 10. Où sont les sauvegardes ?
+
+L’application enregistre automatiquement après chaque action acceptée.
+
+- Windows, installateur ou portable :
+  `%APPDATA%\kata-choregraphie-sl\competitions`
+- Linux : `~/.config/kata-choregraphie-sl/competitions`
+
+Sous Windows, copiez le premier chemin dans la barre d’adresse de l’Explorateur. Fermez
+l’application avant de copier le dossier entier vers une clé USB. Ne modifiez jamais les
+fichiers JSON ou JSONL à la main. Les fichiers principaux sont :
+
+- `competition-….json` : état courant de chaque compétition ;
+- `events-….jsonl` : journal des actions ;
+- `current.json` : compétition proposée à la reprise ;
+- `server-session.json` : appairages et déduplication ;
+- `profile-….json` : profils de règlement personnalisés.
+
+Les captures de ce guide ont été prises le 10 août 2026 depuis le portable Windows 0.1.0
+packagé, et non depuis le mode de développement.

@@ -18,6 +18,7 @@ import {
 } from "@kcsl/shared";
 import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import {
+  appendFile,
   mkdir,
   readFile,
   readdir,
@@ -119,6 +120,15 @@ export class ApplicationStore {
 
   public async initialize(): Promise<void> {
     await mkdir(this.dataDirectory, { recursive: true });
+    await Promise.all(
+      (await readdir(this.dataDirectory))
+        .filter((name) => /\.[0-9a-f-]{36}\.tmp$/iu.test(name))
+        .map((name) =>
+          rm(join(this.dataDirectory, name), { force: true }).catch(
+            () => undefined,
+          ),
+        ),
+    );
     this.profiles.set(KATA_2025_2026_PROFILE.id, {
       profile: clone(KATA_2025_2026_PROFILE),
     });
@@ -2349,12 +2359,20 @@ export class ApplicationStore {
       this.dataDirectory,
       `events-${this.state.competitionId}.jsonl`,
     );
-    const previous = await readFile(path, "utf8").catch(() => "");
-    await writeFile(
+    await appendFile(
       path,
-      `${previous}${JSON.stringify({ atMs: Date.now(), revision: this.state.revision, ...context, cmd: command })}\n`,
-      "utf8",
+      `${JSON.stringify({ atMs: Date.now(), revision: this.state.revision, ...context, cmd: command })}\n`,
+      { encoding: "utf8", flush: true },
     );
+    if (
+      process.env.NODE_ENV === "test" &&
+      process.env.KCSL_TEST_CRASH_POINT === "after-journal-before-snapshot" &&
+      (process.env.KCSL_TEST_CRASH_COMMAND === undefined ||
+        process.env.KCSL_TEST_CRASH_COMMAND === command.kind)
+    ) {
+      process.kill(process.pid, "SIGKILL");
+      await new Promise<never>(() => undefined);
+    }
   }
 
   private async atomicJson(path: string, value: unknown): Promise<void> {
@@ -2480,8 +2498,16 @@ export class ApplicationStore {
     ).catch(() => "");
     for (const line of events.split(/\r?\n/u).filter(Boolean)) {
       try {
-        const event = JSON.parse(line) as { cmdId?: string };
-        if (event.cmdId) this.processedCommandIds.add(event.cmdId);
+        const event = JSON.parse(line) as {
+          cmdId?: string;
+          revision?: number;
+        };
+        if (
+          event.cmdId &&
+          typeof event.revision === "number" &&
+          event.revision <= loaded.revision
+        )
+          this.processedCommandIds.add(event.cmdId);
       } catch {
         // A truncated final journal line is ignored; the atomic snapshot remains valid.
       }

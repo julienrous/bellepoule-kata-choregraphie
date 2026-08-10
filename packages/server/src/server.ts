@@ -90,15 +90,65 @@ function stringParam(value: string | string[] | undefined): string {
   return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
 }
 
+interface LanAddress {
+  address: string;
+  cidr: string | null;
+  family: string;
+  internal: boolean;
+  mac: string;
+}
+
+function lanAddressScore(interfaceName: string, address: LanAddress): number {
+  const octets = address.address.split(".").map(Number);
+  let score = 0;
+  if (octets[0] === 192 && octets[1] === 168) score += 130;
+  else if (octets[0] === 10) score += 120;
+  else if (
+    octets[0] === 172 &&
+    octets[1] !== undefined &&
+    octets[1] >= 16 &&
+    octets[1] <= 31
+  )
+    score += 110;
+  else if (
+    octets[0] === 100 &&
+    octets[1] !== undefined &&
+    octets[1] >= 64 &&
+    octets[1] <= 127
+  )
+    score -= 40;
+
+  if (
+    /tailscale|zerotier|vethernet|hyper-v|wsl|docker|vmware|virtualbox/iu.test(
+      interfaceName,
+    )
+  )
+    score -= 200;
+  if (address.cidr?.endsWith("/32")) score -= 40;
+  if (address.mac === "00:00:00:00:00:00") score -= 20;
+  return score;
+}
+
+export function selectLanIp(
+  interfaces: Readonly<
+    Record<string, readonly LanAddress[] | null | undefined>
+  >,
+): string {
+  const candidates = Object.entries(interfaces).flatMap(
+    ([interfaceName, addresses]) =>
+      (addresses ?? [])
+        .filter((address) => address.family === "IPv4" && !address.internal)
+        .map((address) => ({
+          address: address.address,
+          score: lanAddressScore(interfaceName, address),
+        })),
+  );
+  candidates.sort((left, right) => right.score - left.score);
+  return candidates[0]?.address ?? "127.0.0.1";
+}
+
 function findLanIp(): string {
-  for (const addresses of Object.values(networkInterfaces())) {
-    for (const address of addresses ?? []) {
-      if (address.family === "IPv4" && !address.internal) {
-        return address.address;
-      }
-    }
-  }
-  return "127.0.0.1";
+  return selectLanIp(networkInterfaces());
 }
 
 function foundationHtml(): string {
