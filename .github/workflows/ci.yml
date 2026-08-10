@@ -78,6 +78,10 @@ jobs:
         if: runner.os == 'Windows'
         run: npm run smoke:packaged
 
+      - name: Scan packaged application for native modules
+        shell: bash
+        run: npm run check:packaged-no-native -- "release/${{ runner.os == 'Windows' && 'win-unpacked' || 'linux-unpacked' }}/resources/app.asar"
+
       - name: Archive G0 screenshots
         if: always()
         uses: actions/upload-artifact@v4

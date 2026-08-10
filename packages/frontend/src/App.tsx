@@ -3,6 +3,7 @@ import { APP_NAME } from "@kcsl/shared/app";
 import { TableApp } from "./TableApp";
 import { TabletApp } from "./TabletApp";
 import { PublicApp } from "./PublicApp";
+import { NetworkHelp } from "./NetworkHelp";
 
 const surfaceLabels: Record<string, string> = {
   "/j": "Juge",
@@ -21,6 +22,9 @@ export function App(): React.JSX.Element {
   }
   if (window.location.pathname === "/public") {
     return <PublicApp />;
+  }
+  if (window.location.pathname === "/help/network") {
+    return <NetworkHelp />;
   }
   const surfaceLabel =
     surfaceLabels[window.location.pathname] ?? "Table de marque";

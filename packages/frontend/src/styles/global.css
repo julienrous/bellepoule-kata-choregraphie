@@ -224,6 +224,10 @@ body {
 }
 
 .pairing-form a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
   padding: var(--space-3);
   color: var(--accent);
   text-align: center;
@@ -719,7 +723,7 @@ body {
 }
 
 .score-scale button {
-  min-height: 48px;
+  min-height: 56px;
   border: 1px solid var(--hairline);
   background: var(--porcelain);
   cursor: pointer;
@@ -1003,6 +1007,8 @@ body {
   *,
   *::before,
   *::after {
+    animation-duration: 150ms !important;
+    animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
   }
@@ -1034,7 +1040,7 @@ button {
 
 .button {
   display: inline-flex;
-  min-height: 42px;
+  min-height: 44px;
   align-items: center;
   justify-content: center;
   padding: 9px 16px;
@@ -1254,7 +1260,7 @@ fieldset {
   position: relative;
   border: 0;
   background: transparent;
-  color: var(--ink-3);
+  color: var(--ink-2);
   cursor: pointer;
 }
 .phase-stepper button span {
@@ -1297,7 +1303,7 @@ fieldset {
 }
 .side-nav p {
   margin: var(--space-5) 12px var(--space-2);
-  color: var(--ink-3);
+  color: var(--ink-2);
   font-size: var(--text-xs);
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -1323,7 +1329,7 @@ fieldset {
   font-weight: 500;
 }
 .side-nav button span {
-  color: var(--ink-3);
+  color: var(--ink-2);
 }
 .main-content {
   min-width: 0;
@@ -1634,7 +1640,7 @@ fieldset {
   border-top: 1px solid var(--hairline);
 }
 .order-number {
-  color: var(--ink-3);
+  color: var(--ink-2);
   font-variant-numeric: tabular-nums;
 }
 .order-column li button {
@@ -1694,7 +1700,7 @@ fieldset {
 }
 .passage-row > span {
   grid-row: 1 / 3;
-  color: var(--ink-3);
+  color: var(--ink-2);
 }
 .passage-row small {
   color: var(--ink-2);
@@ -2311,5 +2317,134 @@ fieldset {
     to {
       opacity: 1;
     }
+  }
+}
+
+.pairing-screen {
+  display: grid;
+  grid-template-columns: minmax(480px, 1fr) minmax(320px, 0.75fr);
+  gap: var(--space-6);
+  align-items: start;
+}
+
+.pairing-qr-card,
+.pairing-slots,
+.network-warning,
+.network-help {
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-surface);
+  background: var(--porcelain);
+}
+
+.pairing-qr-card {
+  display: grid;
+  justify-items: center;
+  padding: var(--space-5);
+  text-align: center;
+}
+
+.pairing-qr-card img {
+  width: min(480px, 100%);
+  height: auto;
+  image-rendering: pixelated;
+}
+
+.pairing-url {
+  margin: var(--space-4) 0 0;
+  font-size: var(--display-sm);
+  overflow-wrap: anywhere;
+}
+
+.pairing-code {
+  margin: var(--space-3) 0 var(--space-5);
+  font-size: var(--display-md);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.18em;
+}
+
+.pairing-slots {
+  padding: var(--space-5);
+}
+
+.pairing-slots h3 {
+  margin: 0 0 var(--space-4);
+}
+
+.pairing-slot {
+  display: flex;
+  min-height: 68px;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.pairing-slot:last-child {
+  border-bottom: 0;
+}
+
+.pairing-slot > span {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.pairing-slot small {
+  color: var(--ink-2);
+}
+
+.pairing-slot.online small {
+  color: var(--status-ok);
+}
+
+.pairing-slot.offline small {
+  color: var(--status-lost);
+}
+
+.network-warning {
+  margin-bottom: var(--space-5);
+  padding: var(--space-4);
+  border-color: var(--card-red-deep);
+  background: var(--card-red-tint);
+  color: var(--card-red-deep);
+}
+
+.network-warning p {
+  margin: var(--space-2) 0;
+}
+
+.network-warning a {
+  color: inherit;
+  font-weight: 500;
+}
+
+.network-help {
+  width: min(880px, calc(100% - 48px));
+  margin: var(--space-6) auto;
+  padding: var(--space-7);
+}
+
+.network-help h1 {
+  margin: 0 0 var(--space-5);
+  font-size: var(--display-sm);
+  font-weight: 300;
+}
+
+.network-help li {
+  margin-bottom: var(--space-4);
+  padding-left: var(--space-2);
+}
+
+.network-help-callout {
+  margin: var(--space-6) 0 0;
+  padding: var(--space-4);
+  border-radius: var(--radius-control);
+  background: var(--status-wait-tint);
+  color: var(--status-wait-deep);
+}
+
+@media (max-width: 980px) {
+  .pairing-screen {
+    grid-template-columns: 1fr;
   }
 }

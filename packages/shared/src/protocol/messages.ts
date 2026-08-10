@@ -98,6 +98,8 @@ export type TableCommand =
       reason: string;
     }
   | { kind: "PUBLISH_RESULT"; passageId: string }
+  | { kind: "FREE_SLOT"; slotId: SlotId }
+  | { kind: "REGENERATE_ACCESS_CODE" }
   | { kind: "START_DEMO"; mode: Mode; seed?: number }
   | { kind: "EXIT_DEMO" };
 

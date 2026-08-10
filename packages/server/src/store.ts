@@ -16,7 +16,7 @@ import {
   type SlotId,
   type TimerState,
 } from "@kcsl/shared";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import {
   mkdir,
   readFile,
@@ -130,10 +130,24 @@ export class ApplicationStore {
     await this.loadLatestCompetition();
   }
 
-  public createToken(role: Role): string {
+  public async createToken(role: Role): Promise<string> {
     const token = randomBytes(16).toString("hex");
     this.tokens.set(token, { role, slotId: null });
+    await this.persistSession();
     return token;
+  }
+
+  public async bindToken(
+    token: string,
+    binding: { role: Role; slotId: SlotId | null },
+  ): Promise<void> {
+    this.tokens.set(token, binding);
+    await this.persistSession();
+  }
+
+  public async deleteTokens(tokens: string[]): Promise<void> {
+    for (const token of tokens) this.tokens.delete(token);
+    await this.persistSession();
   }
 
   public apply(
@@ -193,6 +207,14 @@ export class ApplicationStore {
         "ROLE_FORBIDDEN",
         "La table ne peut pas réclamer un slot de juge.",
       );
+    }
+
+    if (command.kind === "REGENERATE_ACCESS_CODE") {
+      this.accessCode = this.generateAccessCode();
+      this.processedCommandIds.add(context.cmdId);
+      if (this.state) await this.appendEvent(context, command);
+      await this.persistSession();
+      return this.state;
     }
 
     if (command.kind === "EXIT_DEMO") {
@@ -284,6 +306,12 @@ export class ApplicationStore {
     }
 
     const state = this.requireState();
+    if (command.kind === "FREE_SLOT") {
+      for (const [token, binding] of this.tokens) {
+        if (binding.slotId === command.slotId) this.tokens.delete(token);
+      }
+      await this.persistSession();
+    }
     this.revision += 1;
     state.revision = this.revision;
     await this.appendEvent(context, command);
@@ -896,6 +924,20 @@ export class ApplicationStore {
         slot.connected = true;
         slot.displayName = command.displayName?.trim() || slot.slotId;
         slot.lastSeenMs = Date.now();
+        return;
+      }
+      case "FREE_SLOT": {
+        const slot = state.slots.find(
+          ({ slotId }) => slotId === command.slotId,
+        );
+        if (!slot)
+          throw new CommandError("UNKNOWN_TARGET", "Ce slot n’existe pas.");
+        if (!slot.claimed)
+          throw new CommandError("BAD_STATE", "Ce slot est déjà libre.");
+        slot.claimed = false;
+        slot.connected = false;
+        slot.displayName = null;
+        slot.lastSeenMs = null;
         return;
       }
       case "SUBMIT_DEDUCTION": {
@@ -2374,12 +2416,20 @@ export class ApplicationStore {
         (text) =>
           JSON.parse(text) as {
             accessCode: string;
+            processedCommandIds?: string[];
             previousCompetitionId?: string | null;
+            tokens?: Array<[string, { role: Role; slotId: SlotId | null }]>;
           },
       )
       .catch(() => null);
     this.accessCode = existing?.accessCode ?? this.generateAccessCode();
     this.previousCompetitionId = existing?.previousCompetitionId ?? null;
+    for (const cmdId of existing?.processedCommandIds ?? []) {
+      this.processedCommandIds.add(cmdId);
+    }
+    for (const [token, binding] of existing?.tokens ?? []) {
+      this.tokens.set(token, binding);
+    }
     await this.persistSession();
   }
 
@@ -2387,15 +2437,17 @@ export class ApplicationStore {
     await this.atomicJson(join(this.dataDirectory, "server-session.json"), {
       schemaVersion: 1,
       accessCode: this.accessCode,
+      processedCommandIds: [...this.processedCommandIds],
       previousCompetitionId: this.previousCompetitionId,
+      tokens: [...this.tokens.entries()],
     });
   }
 
   private generateAccessCode(): string {
     const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
     return Array.from(
-      randomBytes(6),
-      (value) => alphabet[value % alphabet.length],
+      { length: 6 },
+      () => alphabet[randomInt(alphabet.length)],
     ).join("");
   }
 
@@ -2422,5 +2474,17 @@ export class ApplicationStore {
       );
     this.state = loaded;
     this.revision = Math.max(this.revision, loaded.revision);
+    const events = await readFile(
+      join(this.dataDirectory, `events-${id}.jsonl`),
+      "utf8",
+    ).catch(() => "");
+    for (const line of events.split(/\r?\n/u).filter(Boolean)) {
+      try {
+        const event = JSON.parse(line) as { cmdId?: string };
+        if (event.cmdId) this.processedCommandIds.add(event.cmdId);
+      } catch {
+        // A truncated final journal line is ignored; the atomic snapshot remains valid.
+      }
+    }
   }
 }

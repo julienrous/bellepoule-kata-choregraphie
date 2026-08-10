@@ -143,7 +143,7 @@ export function attachWebSocketServer(
             }
           }
           if (!binding) {
-            token = store.createToken(message.role);
+            token = await store.createToken(message.role);
             binding = store.tokens.get(token)!;
           }
           context.authenticated = true;
@@ -209,11 +209,15 @@ export function attachWebSocketServer(
         try {
           const claimedSlot =
             message.cmd.kind === "CLAIM_SLOT" ? message.cmd.slotId : null;
+          const freedSlot =
+            message.cmd.kind === "FREE_SLOT" ? message.cmd.slotId : null;
           const revoked =
-            message.cmd.kind === "CLAIM_SLOT" && message.cmd.force
+            (message.cmd.kind === "CLAIM_SLOT" && message.cmd.force) ||
+            message.cmd.kind === "FREE_SLOT"
               ? [...contexts.entries()].filter(
                   ([otherSocket, other]) =>
-                    otherSocket !== socket && other.slotId === claimedSlot,
+                    otherSocket !== socket &&
+                    other.slotId === (claimedSlot ?? freedSlot),
                 )
               : [];
           const state = await store.apply(message.cmd, {
@@ -223,8 +227,9 @@ export function attachWebSocketServer(
           });
           if (message.cmd.kind === "CLAIM_SLOT" && context.token) {
             if (message.cmd.force) {
+              const tokensToDelete: string[] = [];
               for (const [otherSocket, other] of revoked) {
-                if (other.token) store.tokens.delete(other.token);
+                if (other.token) tokensToDelete.push(other.token);
                 send(otherSocket, {
                   type: "ERROR",
                   code: "SLOT_REVOKED",
@@ -237,11 +242,12 @@ export function attachWebSocketServer(
                   existingToken !== context.token &&
                   existingBinding.slotId === message.cmd.slotId
                 )
-                  store.tokens.delete(existingToken);
+                  tokensToDelete.push(existingToken);
               }
+              await store.deleteTokens(tokensToDelete);
             }
             context.slotId = message.cmd.slotId;
-            store.tokens.set(context.token, {
+            await store.bindToken(context.token, {
               role: context.role,
               slotId: message.cmd.slotId,
             });
@@ -251,7 +257,39 @@ export function attachWebSocketServer(
             cmdId: message.cmdId,
             revision: state?.revision ?? 0,
           });
-          broadcast();
+          if (message.cmd.kind === "FREE_SLOT") {
+            const tokensToDelete = [...store.tokens.entries()]
+              .filter(([, binding]) => binding.slotId === freedSlot)
+              .map(([token]) => token);
+            await store.deleteTokens(tokensToDelete);
+            for (const [otherSocket] of revoked) {
+              send(otherSocket, {
+                type: "ERROR",
+                code: "SLOT_REVOKED",
+                message: "Cette place a été libérée par la table de marque.",
+              });
+              otherSocket.close(4001, "SLOT_REVOKED");
+            }
+          }
+          if (message.cmd.kind === "REGENERATE_ACCESS_CODE") {
+            for (const [tableSocket, tableContext] of contexts) {
+              if (tableContext.role !== "table" || !tableContext.token)
+                continue;
+              send(tableSocket, {
+                type: "WELCOME",
+                protocolVersion: PROTOCOL_VERSION,
+                token: tableContext.token,
+                role: "table",
+                slotId: null,
+                revision: store.state?.revision ?? 0,
+                state: store.state,
+                serverTimeMs: Date.now(),
+                accessCode: store.accessCode,
+              });
+            }
+          } else {
+            broadcast();
+          }
         } catch (error) {
           send(socket, errorMessage(error, message.cmdId));
         }

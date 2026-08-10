@@ -21,6 +21,7 @@ type View =
   | "orders"
   | "conduct"
   | "results"
+  | "pairing"
   | "audit"
   | "exports";
 
@@ -2451,6 +2452,131 @@ function ExportsPanel({
   );
 }
 
+interface PairingMetadata {
+  accessCode: string;
+  lanIp: string;
+  port: number;
+  url: string;
+}
+
+function PairingPanel({
+  state,
+}: {
+  state: CompetitionState;
+}): React.JSX.Element {
+  const send = useTableConnection((value) => value.send);
+  const accessCode = useTableConnection((value) => value.accessCode);
+  const [metadata, setMetadata] = useState<PairingMetadata | null>(null);
+  const [networkError, setNetworkError] = useState<string | null>(null);
+
+  useEffect(() => {
+    void Promise.all([
+      fetch("/api/qr?format=json", { cache: "no-store" }).then(
+        (response) => response.json() as Promise<PairingMetadata>,
+      ),
+      fetch("/api/health?selftest=1", { cache: "no-store" }).then(
+        (response) =>
+          response.json() as Promise<{
+            selfTest?: { error?: string; reachable: boolean };
+          }>,
+      ),
+    ]).then(([nextMetadata, health]) => {
+      setMetadata(nextMetadata);
+      setNetworkError(
+        health.selfTest?.reachable === false
+          ? (health.selfTest.error ??
+              "Le poste est injoignable sur le réseau local.")
+          : null,
+      );
+    });
+  }, [accessCode]);
+
+  const plainUrl = metadata
+    ? `http://${metadata.lanIp}:${metadata.port}/j`
+    : "Chargement de l’adresse…";
+  return (
+    <Panel
+      title="Appairage des tablettes"
+      description="Faites scanner le QR code, puis vérifiez que chaque membre du jury apparaît connecté."
+    >
+      {networkError && (
+        <div className="network-warning" role="alert">
+          <strong>Le poste ne répond pas sur son adresse réseau.</strong>
+          <p>{networkError}</p>
+          <a href="/help/network">Ouvrir l’aide pare-feu et Wi-Fi</a>
+        </div>
+      )}
+      <div className="pairing-screen">
+        <div className="pairing-qr-card">
+          <img
+            alt="QR code pour rejoindre la compétition"
+            height="480"
+            src={`/api/qr?code=${encodeURIComponent(accessCode ?? "")}`}
+            width="480"
+          />
+          <p className="pairing-url">{plainUrl}</p>
+          <p
+            className="pairing-code"
+            aria-label={`Code d’accès ${accessCode ?? ""}`}
+          >
+            {accessCode ?? metadata?.accessCode ?? "……"}
+          </p>
+          <Button
+            onClick={() => {
+              if (
+                !window.confirm(
+                  "Régénérer le code ? Les tablettes déjà appairées restent connectées.",
+                )
+              )
+                return;
+              void send({ kind: "REGENERATE_ACCESS_CODE" });
+            }}
+          >
+            Régénérer le code
+          </Button>
+        </div>
+        <section className="pairing-slots" aria-label="État des places du jury">
+          <h3>Places du jury</h3>
+          {state.slots.map((slot) => {
+            const label =
+              slot.slotId === "president"
+                ? "Président"
+                : `Juge ${slot.slotId.split("-")[1]}`;
+            const status = !slot.claimed
+              ? "Libre"
+              : slot.connected
+                ? `Pris · ${slot.displayName ?? label}`
+                : `Pris · hors ligne${slot.lastSeenMs ? ` depuis ${Math.max(1, Math.round((Date.now() - slot.lastSeenMs) / 60_000))} min` : ""}`;
+            return (
+              <div
+                className={`pairing-slot ${!slot.claimed ? "free" : slot.connected ? "online" : "offline"}`}
+                key={slot.slotId}
+              >
+                <span>
+                  <strong>{label}</strong>
+                  <small>{status}</small>
+                </span>
+                {slot.claimed && (
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      if (!window.confirm(`Libérer la place « ${label} » ?`))
+                        return;
+                      void send({ kind: "FREE_SLOT", slotId: slot.slotId });
+                    }}
+                  >
+                    Libérer
+                  </Button>
+                )}
+              </div>
+            );
+          })}
+        </section>
+      </div>
+    </Panel>
+  );
+}
+
 function Panel({
   title,
   description,
@@ -2572,6 +2698,12 @@ function AppShell({ state }: { state: CompetitionState }): React.JSX.Element {
           </button>
           <p>Jour J</p>
           <button
+            className={view === "pairing" ? "active" : ""}
+            onClick={() => setView("pairing")}
+          >
+            Appairage
+          </button>
+          <button
             className={view === "conduct" ? "active" : ""}
             onClick={() => setView("conduct")}
           >
@@ -2602,6 +2734,7 @@ function AppShell({ state }: { state: CompetitionState }): React.JSX.Element {
           {view === "profiles" && <ProfilesPanel state={state} />}
           {view === "participants" && <ParticipantsPanel state={state} />}
           {view === "orders" && <OrdersPanel state={state} />}
+          {view === "pairing" && <PairingPanel state={state} />}
           {view === "conduct" && <ConductPanel state={state} />}
           {view === "results" && <ResultsPanel state={state} />}
           {view === "audit" && <AuditPanel state={state} />}

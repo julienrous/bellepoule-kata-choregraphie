@@ -8,8 +8,8 @@ import { chromium } from "@playwright/test";
 
 const execFileAsync = promisify(execFile);
 const mode = process.argv[2];
-if (mode !== "development" && mode !== "packaged") {
-  throw new Error("Le smoke attend le mode development ou packaged.");
+if (mode !== "development" && mode !== "packaged" && mode !== "release") {
+  throw new Error("Le smoke attend le mode development, packaged ou release.");
 }
 
 const repositoryRoot = process.cwd();
@@ -48,6 +48,16 @@ function packagedExecutablePath() {
 }
 
 function launchCommand() {
+  if (mode === "release") {
+    const executable = process.env.KCSL_EXECUTABLE;
+    if (!executable || !existsSync(resolve(repositoryRoot, executable))) {
+      throw new Error("KCSL_EXECUTABLE doit désigner un artefact de release.");
+    }
+    return {
+      args: [`--remote-debugging-port=${debugPort}`],
+      command: resolve(repositoryRoot, executable),
+    };
+  }
   if (mode === "packaged") {
     return {
       args: [`--remote-debugging-port=${debugPort}`],
@@ -120,7 +130,7 @@ async function electronPageTarget(expectedPort) {
 }
 
 async function waitForDesktop() {
-  while (performance.now() - startedAt < 15_000) {
+  while (performance.now() - startedAt < 30_000) {
     if (child.exitCode !== null) {
       throw new Error(
         `Le processus desktop s'est arrêté avec ${child.exitCode}.`,
@@ -136,7 +146,7 @@ async function waitForDesktop() {
     await new Promise((resolveWait) => setTimeout(resolveWait, 100));
   }
   throw new Error(
-    `Le desktop ${mode} n'a pas ouvert sa fenêtre en moins de 15 secondes.`,
+    `Le desktop ${mode} n'a pas ouvert sa fenêtre en moins de 30 secondes.`,
   );
 }
 
@@ -193,7 +203,8 @@ try {
   }
 
   const readyInMs = Math.round(performance.now() - startedAt);
-  if (readyInMs >= 15_000) {
+  const maximumReadyTimeMs = mode === "release" ? 30_000 : 15_000;
+  if (readyInMs >= maximumReadyTimeMs) {
     throw new Error(`La fenêtre desktop a demandé ${readyInMs} ms.`);
   }
   console.log(

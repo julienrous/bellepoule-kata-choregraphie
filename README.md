@@ -52,6 +52,20 @@ npm run build
 contrat disponibles et les tests Playwright. `npm run build` produit ensuite une version
 Electron non installable mais lançable dans `release/` pour la plateforme courante.
 
+## Distribution desktop
+
+Les quatre artefacts de livraison sont construits à chaque tag `v*` par
+`.github/workflows/release.yml` : installateur NSIS et exécutable portable sous Windows,
+AppImage et paquet `.deb` sous Linux.
+
+```powershell
+npm run package:win    # Windows : NSIS + portable
+npm run package:linux  # Linux : AppImage + deb
+```
+
+Le [guide utilisateur](docs/guide-utilisateur.md) décrit l’installation, la préparation
+du Wi-Fi et des tablettes, l’appairage QR et la reprise après incident.
+
 ## Structure
 
 - `packages/shared` : types partagés, protocole et moteur de notation pur

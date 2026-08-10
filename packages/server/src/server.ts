@@ -16,6 +16,7 @@ import { rm } from "node:fs/promises";
 
 import type { ViteDevServer } from "vite";
 import type { RulesProfile } from "@kcsl/shared";
+import QRCode from "qrcode";
 
 import { ApplicationStore, CommandError } from "./store.js";
 import { attachWebSocketServer } from "./websocket.js";
@@ -38,6 +39,8 @@ export interface StartServerOptions {
   frontendMode?: FrontendMode;
   frontendRootPath?: string;
   host?: string;
+  lanIp?: string;
+  selfTestTimeoutMs?: number;
   startPort?: number;
 }
 
@@ -58,6 +61,7 @@ const SURFACE_PATHS = [
   "/j",
   "/president",
   "/public",
+  "/help/network",
 ] as const;
 
 function isLoopbackAddress(address: string | undefined): boolean {
@@ -152,6 +156,8 @@ export async function startServer(
   const endPort = options.endPort ?? DEFAULT_END_PORT;
   const host = options.host ?? "0.0.0.0";
   const frontendMode = options.frontendMode ?? "static";
+  const lanIp = options.lanIp ?? findLanIp();
+  const selfTestTimeoutMs = options.selfTestTimeoutMs ?? 2_000;
   const frontendDistPath =
     options.frontendDistPath ??
     resolve(process.cwd(), "packages/frontend/dist");
@@ -179,15 +185,45 @@ export async function startServer(
   app.disable("x-powered-by");
   app.use(express.json({ limit: "2mb" }));
   app.get("/", (_request, response) => response.redirect(302, "/table"));
-  app.get("/api/health", (_request, response) => {
-    response.status(200).json({
+  app.get("/api/health", async (request, response) => {
+    const health = {
       competitionLoaded: store.state !== null,
       connectedClients: socketServer?.connectedClients() ?? 0,
-      lanIp: findLanIp(),
+      lanIp,
       ok: true,
       port: selectedPort,
       revision: store.state?.revision ?? 0,
-    });
+    };
+    if (request.query["selftest"] !== "1") {
+      response.status(200).json(health);
+      return;
+    }
+    const testedUrl = `http://${lanIp}:${selectedPort}/api/health`;
+    try {
+      const selfResponse = await fetch(testedUrl, {
+        signal: AbortSignal.timeout(selfTestTimeoutMs),
+      });
+      const body = (await selfResponse.json()) as { ok?: boolean };
+      if (!selfResponse.ok || body.ok !== true) {
+        throw new Error(`Réponse HTTP ${selfResponse.status}`);
+      }
+      response.status(200).json({
+        ...health,
+        selfTest: { reachable: true, testedUrl },
+      });
+    } catch (error) {
+      response.status(200).json({
+        ...health,
+        selfTest: {
+          reachable: false,
+          testedUrl,
+          error:
+            error instanceof Error
+              ? error.message
+              : "Le poste ne répond pas sur son adresse réseau.",
+        },
+      });
+    }
   });
   app.get("/api/competitions", requireLoopback, async (_request, response) => {
     response.status(200).json(await store.competitions());
@@ -199,8 +235,7 @@ export async function startServer(
     }
     response.status(200).json(await store.auditEvents());
   });
-  app.get("/api/qr", requireLoopback, (request, response) => {
-    const lanIp = findLanIp();
+  app.get("/api/qr", requireLoopback, async (request, response, next) => {
     const url = `http://${lanIp}:${selectedPort}/j?code=${store.accessCode}`;
     if (request.query["format"] === "json") {
       response
@@ -208,9 +243,21 @@ export async function startServer(
         .json({ url, lanIp, port: selectedPort, accessCode: store.accessCode });
       return;
     }
-    response.status(501).json({
-      error: "Le rendu PNG du QR code sera livré avec l’écran d’appairage.",
-    });
+    try {
+      const png = await QRCode.toBuffer(url, {
+        errorCorrectionLevel: "M",
+        margin: 3,
+        type: "png",
+        width: 960,
+      });
+      response
+        .status(200)
+        .type("image/png")
+        .set("Cache-Control", "no-store")
+        .send(png);
+    } catch (error) {
+      next(error);
+    }
   });
   app.get("/api/profiles", (_request, response) => {
     response.status(200).json(
