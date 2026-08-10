@@ -649,6 +649,11 @@ body {
   background: var(--porcelain);
   cursor: pointer;
 }
+.entry-navigation button.primary-inline {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: white;
+}
 
 .local-card-bar {
   position: fixed;
@@ -1862,5 +1867,196 @@ fieldset {
     grid-column: 1 / -1;
     border-top: 1px solid var(--hairline);
     border-left: 0;
+  }
+}
+
+.choreo-timers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: var(--space-5) 0;
+}
+.timer-block {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-surface);
+  background: var(--paper);
+}
+.timer-block .timer {
+  margin: 0;
+}
+.timer-block.over-limit,
+.time-suggestion {
+  border-color: var(--card-red-deep);
+  background: var(--card-red-tint);
+  color: var(--card-red-deep);
+}
+.timer-guidance {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+}
+.phrase-pilot,
+.recorded-times,
+.time-suggestion {
+  display: grid;
+  gap: var(--space-3);
+  margin: var(--space-4) 0;
+  padding: var(--space-4);
+  border-radius: var(--radius-surface);
+}
+.phrase-pilot {
+  background: var(--run1-bg);
+}
+.recorded-times {
+  grid-template-columns: 1fr 1fr auto;
+  align-items: end;
+  background: var(--paper);
+}
+.time-suggestion span {
+  font-size: var(--text-sm);
+}
+.choreo-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-3) 0;
+}
+.choreo-status-row > * {
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: var(--status-wait-tint);
+  color: var(--status-wait-deep);
+}
+.phrase-class {
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: var(--run1-deep);
+  color: white;
+}
+.choreo-scales,
+.artistic-scales {
+  display: grid;
+  gap: var(--space-4);
+}
+.choreo-scale,
+.artistic-scale {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  background: white;
+}
+.choreo-scale > div,
+.artistic-scale > div {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.artistic-scale > div {
+  grid-template-columns: repeat(9, minmax(44px, 1fr));
+}
+.choreo-scale button,
+.artistic-scale button {
+  min-height: 56px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+}
+.choreo-scale button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.choreo-scale button[aria-pressed="true"],
+.artistic-scale button[aria-pressed="true"],
+.vote-choices button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--run1-bg);
+  color: var(--accent);
+  font-weight: 700;
+}
+.missed-phrase {
+  margin: var(--space-4) 0;
+  border-color: var(--card-red-deep);
+  color: var(--card-red-deep);
+}
+.missed-phrase.is-missed {
+  background: var(--card-red-tint);
+}
+.vote-backdrop {
+  z-index: 300;
+}
+.vote-modal {
+  width: min(560px, calc(100vw - 32px));
+  padding: var(--space-6);
+  border-radius: var(--radius-surface);
+  background: white;
+  box-shadow: var(--shadow-2);
+}
+.vote-choices {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-3);
+  margin: var(--space-4) 0;
+}
+.vote-choices .tablet-button {
+  min-height: 64px;
+}
+.vote-modal > strong {
+  display: block;
+  margin-top: var(--space-3);
+  color: var(--status-ok);
+}
+.president-vote-panel {
+  display: grid;
+  gap: var(--space-3);
+  margin-bottom: var(--space-5);
+  padding: var(--space-4);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-surface);
+  background: var(--paper);
+}
+.president-vote-panel.active {
+  border-color: var(--status-wait-deep);
+  background: var(--status-wait-tint);
+}
+.president-vote-panel h2,
+.president-vote-panel p {
+  margin: 0;
+}
+.offline-voter {
+  color: var(--card-red-deep);
+  font-weight: 600;
+}
+.tablet-button.green {
+  border-color: var(--card-green-deep);
+  background: var(--card-green-tint);
+  color: var(--card-green-deep);
+}
+.trimmed-mean-note,
+.tie-break-badge {
+  display: block;
+  margin-top: var(--space-2);
+  color: var(--run2-deep);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+@media (max-width: 760px) {
+  .artistic-scale > div {
+    grid-template-columns: repeat(5, minmax(44px, 1fr));
+  }
+  .recorded-times,
+  .choreo-timers {
+    grid-template-columns: 1fr;
+  }
+  .timer-guidance {
+    grid-column: auto;
   }
 }

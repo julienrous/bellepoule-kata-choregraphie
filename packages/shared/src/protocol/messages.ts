@@ -11,6 +11,7 @@ import type {
   SlotId,
   Team,
   TimerId,
+  VoteSubject,
 } from "./state.js";
 
 export const PROTOCOL_VERSION = 1 as const;
@@ -63,6 +64,14 @@ export type TableCommand =
     }
   | { kind: "TIMER_START" | "TIMER_STOP" | "TIMER_RESET"; timer: TimerId }
   | { kind: "TIMER_ADJUST"; timer: TimerId; deltaMs: number }
+  | {
+      kind: "SET_RECORDED_TIMES";
+      passageId: string;
+      durationMs?: number;
+      performanceMs?: number;
+      oppositionMs?: number;
+    }
+  | { kind: "SET_CURRENT_PHRASE"; passageId: string; phraseIndex: number }
   | {
       kind: "PROPOSE_CARD";
       entityId: string;
@@ -128,6 +137,24 @@ export type Command =
       cellId: string;
       value: number | "not-evaluated";
     }
+  | {
+      kind: "SET_PHRASE_SCORE";
+      passageId: string;
+      phraseIndex: number;
+      criterionId: string;
+      value: number;
+    }
+  | {
+      kind: "SET_ARTISTIC_SCORE";
+      passageId: string;
+      criterionId: string;
+      value: number;
+    }
+  | {
+      kind: "MARK_PHRASE_MISSED" | "UNMARK_PHRASE_MISSED";
+      passageId: string;
+      phraseIndex: number;
+    }
   | { kind: "VALIDATE_SCORESHEET"; passageId: string }
   | {
       kind: "RESOLVE_PROPOSAL";
@@ -142,7 +169,14 @@ export type Command =
       customLabel: string;
       value?: number;
       count?: number;
-    };
+    }
+  | { kind: "OPEN_VOTE"; subject: VoteSubject }
+  | {
+      kind: "CAST_VOTE";
+      voteId: string;
+      choice: "for" | "against" | "abstain";
+    }
+  | { kind: "CLOSE_VOTE"; voteId: string; cancel?: boolean };
 
 export type ClientMessage =
   | {

@@ -1139,6 +1139,8 @@ function ConductPanel({
   const [selected, setSelected] = useState(
     state.conduct.currentPassageId ?? "",
   );
+  const [performanceSeconds, setPerformanceSeconds] = useState("");
+  const [oppositionSeconds, setOppositionSeconds] = useState("");
   const [, tick] = useState(0);
   useEffect(() => {
     const id = window.setInterval(() => tick((value) => value + 1), 250);
@@ -1151,20 +1153,46 @@ function ConductPanel({
     state.passages.find(
       ({ id }) => id === (state.conduct.currentPassageId ?? selected),
     ) ?? passages[0];
-  const timer = state.conduct.timers.passage;
-  const elapsed =
-    timer.accumulatedMs +
-    (timer.status === "running" && timer.startedAtServerMs
-      ? Date.now() - timer.startedAtServerMs
-      : 0);
-  const formatted = `${String(Math.floor(elapsed / 60_000)).padStart(2, "0")}:${String(Math.floor(elapsed / 1_000) % 60).padStart(2, "0")}`;
+  const formatTimer = (timerId: "passage" | "performance" | "opposition") => {
+    const timer = state.conduct.timers[timerId];
+    const elapsed =
+      timer.accumulatedMs +
+      (timer.status === "running" && timer.startedAtServerMs
+        ? Date.now() - timer.startedAtServerMs
+        : 0);
+    return `${String(Math.floor(elapsed / 60_000)).padStart(2, "0")}:${String(Math.floor(elapsed / 1_000) % 60).padStart(2, "0")}${timer.status === "running" ? "" : `,${Math.floor((elapsed % 1_000) / 100)}`}`;
+  };
+  const timerElapsed = (
+    timerId: "passage" | "performance" | "opposition",
+  ): number => {
+    const timer = state.conduct.timers[timerId];
+    return (
+      timer.accumulatedMs +
+      (timer.status === "running" && timer.startedAtServerMs
+        ? Date.now() - timer.startedAtServerMs
+        : 0)
+    );
+  };
+  const category = state.rulesProfile?.categories.find(
+    ({ id }) => id === state.info.category,
+  );
+  const timing = category?.timing.find(
+    ({ runId }) =>
+      runId === (state.info.mode === "choreo" ? "performance" : run),
+  );
   async function startPassage(): Promise<void> {
     if (!passage) return;
     if (state.runs[run].status === "pending")
       await send({ kind: "START_RUN", run });
     await send({ kind: "START_PASSAGE", passageId: passage.id });
-    await send({ kind: "TIMER_RESET", timer: "passage" });
-    await send({ kind: "TIMER_START", timer: "passage" });
+    if (state.info.mode === "choreo") {
+      await send({ kind: "TIMER_RESET", timer: "performance" });
+      await send({ kind: "TIMER_RESET", timer: "opposition" });
+      await send({ kind: "TIMER_START", timer: "performance" });
+    } else {
+      await send({ kind: "TIMER_RESET", timer: "passage" });
+      await send({ kind: "TIMER_START", timer: "passage" });
+    }
   }
   async function endPassage(): Promise<void> {
     if (!passage) return;
@@ -1173,13 +1201,13 @@ function ConductPanel({
         passageId === passage.id && status === "validated",
     ).length;
     if (
+      state.info.mode === "kata" &&
       validated < state.info.judgesCount &&
       !window.confirm(
         `Seulement ${validated}/${state.info.judgesCount} feuilles sont validées. Terminer le passage ?`,
       )
     )
       return;
-    await send({ kind: "TIMER_STOP", timer: "passage" });
     await send({ kind: "END_PASSAGE", passageId: passage.id });
   }
   return (
@@ -1234,10 +1262,112 @@ function ConductPanel({
                   Passage {passage.order + 1} sur {passages.length}
                 </p>
                 <h3>{entityName(state, passage.entityId)}</h3>
-                <div className="timer" aria-label={`Chronomètre ${formatted}`}>
-                  {formatted}
-                  <small>chrono du passage</small>
-                </div>
+                {state.info.mode === "choreo" ? (
+                  <div className="choreo-timers">
+                    {(["performance", "opposition"] as const).map((timerId) => {
+                      const timerState = state.conduct.timers[timerId];
+                      const over =
+                        timerId === "performance" &&
+                        timing?.maxSeconds !== null &&
+                        timing?.maxSeconds !== undefined &&
+                        timerElapsed(timerId) > timing.maxSeconds * 1_000;
+                      return (
+                        <div
+                          className={`timer-block ${over ? "over-limit" : ""}`}
+                          key={timerId}
+                        >
+                          <strong>
+                            {timerId === "performance"
+                              ? "Performance"
+                              : "Opposition"}
+                          </strong>
+                          <div
+                            className="timer"
+                            aria-label={`Chronomètre ${timerId} ${formatTimer(timerId)}`}
+                          >
+                            {formatTimer(timerId)}
+                          </div>
+                          <Button
+                            disabled={passage.status !== "running"}
+                            onClick={() =>
+                              void send({
+                                kind:
+                                  timerState.status === "running"
+                                    ? "TIMER_STOP"
+                                    : "TIMER_START",
+                                timer: timerId,
+                              })
+                            }
+                          >
+                            {timerState.status === "running"
+                              ? "Arrêter"
+                              : "Démarrer"}
+                          </Button>
+                        </div>
+                      );
+                    })}
+                    <p className="timer-guidance">
+                      Durée attendue : {timing?.minSeconds ?? "—"} à{" "}
+                      {timing?.maxSeconds ?? "—"} s · la respiration de{" "}
+                      {timing?.opposition?.graceSeconds ?? 0} s est incluse dans
+                      l’opposition.
+                    </p>
+                  </div>
+                ) : (
+                  <div
+                    className="timer"
+                    aria-label={`Chronomètre ${formatTimer("passage")}`}
+                  >
+                    {formatTimer("passage")}
+                    <small>chrono du passage</small>
+                  </div>
+                )}
+                {state.info.mode === "choreo" &&
+                  passage.status === "running" && (
+                    <div className="phrase-pilot">
+                      <strong>
+                        Phrase {(state.conduct.currentPhraseIndex ?? 0) + 1} /{" "}
+                        {state.choreoProjects[passage.entityId]?.phrases
+                          .length ?? 0}
+                      </strong>
+                      <div className="button-row">
+                        <Button
+                          disabled={
+                            (state.conduct.currentPhraseIndex ?? 0) === 0
+                          }
+                          onClick={() =>
+                            void send({
+                              kind: "SET_CURRENT_PHRASE",
+                              passageId: passage.id,
+                              phraseIndex:
+                                (state.conduct.currentPhraseIndex ?? 0) - 1,
+                            })
+                          }
+                        >
+                          Phrase précédente
+                        </Button>
+                        <Button
+                          variant="primary"
+                          disabled={
+                            (state.conduct.currentPhraseIndex ?? 0) >=
+                            (state.choreoProjects[passage.entityId]?.phrases
+                              .length ?? 1) -
+                              1
+                          }
+                          onClick={() =>
+                            void send({
+                              kind: "SET_CURRENT_PHRASE",
+                              passageId: passage.id,
+                              phraseIndex:
+                                (state.conduct.currentPhraseIndex ?? 0) + 1,
+                            })
+                          }
+                        >
+                          Phrase suivante
+                        </Button>
+                      </div>
+                    </div>
+                  )}
                 <div className="button-row">
                   {passage.status === "pending" && (
                     <Button
@@ -1250,10 +1380,12 @@ function ConductPanel({
                   {passage.status === "running" && (
                     <Button
                       onClick={() =>
-                        void send({
-                          kind: "TIMER_STOP",
-                          timer: "passage",
-                        }).then(() =>
+                        void (
+                          state.info.mode === "kata" &&
+                          state.conduct.timers.passage.status === "running"
+                            ? send({ kind: "TIMER_STOP", timer: "passage" })
+                            : Promise.resolve()
+                        ).then(() =>
                           send({
                             kind: "PAUSE_PASSAGE",
                             passageId: passage.id,
@@ -1272,7 +1404,13 @@ function ConductPanel({
                           kind: "START_PASSAGE",
                           passageId: passage.id,
                         }).then(() =>
-                          send({ kind: "TIMER_START", timer: "passage" }),
+                          send({
+                            kind: "TIMER_START",
+                            timer:
+                              state.info.mode === "choreo"
+                                ? "performance"
+                                : "passage",
+                          }),
                         )
                       }
                     >
@@ -1285,6 +1423,66 @@ function ConductPanel({
                     </Button>
                   )}
                 </div>
+                {state.info.mode === "choreo" && (
+                  <form
+                    className="recorded-times"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void send({
+                        kind: "SET_RECORDED_TIMES",
+                        passageId: passage.id,
+                        performanceMs: Number(performanceSeconds) * 1_000,
+                        oppositionMs: Number(oppositionSeconds) * 1_000,
+                      });
+                    }}
+                  >
+                    <Field label="Performance mesurée (s)">
+                      <input
+                        min="0"
+                        required
+                        type="number"
+                        value={performanceSeconds}
+                        onChange={(event) =>
+                          setPerformanceSeconds(event.target.value)
+                        }
+                      />
+                    </Field>
+                    <Field label="Opposition mesurée (s)">
+                      <input
+                        min="0"
+                        required
+                        type="number"
+                        value={oppositionSeconds}
+                        onChange={(event) =>
+                          setOppositionSeconds(event.target.value)
+                        }
+                      />
+                    </Field>
+                    <Button type="submit">Enregistrer les temps</Button>
+                  </form>
+                )}
+                {passage.timePenaltySuggestion.map((suggestion) => (
+                  <div className="time-suggestion" key={suggestion.reasonCode}>
+                    <strong>{suggestion.detail}</strong>
+                    <span>
+                      Proposition calculée — décision humaine obligatoire
+                    </span>
+                    <Button
+                      onClick={() =>
+                        void send({
+                          kind: "PROPOSE_CARD",
+                          entityId: passage.entityId,
+                          passageId: passage.id,
+                          card: suggestion.card ?? "red",
+                          reasonCode: suggestion.reasonCode,
+                          count: suggestion.count,
+                        })
+                      }
+                    >
+                      Proposer au jury
+                    </Button>
+                  </div>
+                ))}
                 <p className="validation-count">
                   {
                     state.scoresheets.filter(
@@ -1452,9 +1650,17 @@ function ResultsPanel({
               <thead>
                 <tr>
                   <th>Participant</th>
-                  <th>Technique</th>
-                  <th>Engagement</th>
-                  <th>Finale /20</th>
+                  <th>
+                    {state.info.mode === "choreo"
+                      ? "N1 technique"
+                      : "Technique"}
+                  </th>
+                  <th>
+                    {state.info.mode === "choreo"
+                      ? "N2 artistique"
+                      : "Engagement"}
+                  </th>
+                  <th>Finale {state.info.mode === "choreo" ? "/30" : "/20"}</th>
                   {Array.from(
                     { length: state.info.judgesCount },
                     (_, index) => (
@@ -1471,8 +1677,20 @@ function ResultsPanel({
                   return (
                     <tr key={entity.id}>
                       <th>{entityName(state, entity.id)}</th>
-                      <td>{number(result?.componentScores["technical"])}</td>
-                      <td>{number(result?.componentScores["engagement"])}</td>
+                      <td>
+                        {number(
+                          result?.componentScores[
+                            state.info.mode === "choreo" ? "n1" : "technical"
+                          ],
+                        )}
+                      </td>
+                      <td>
+                        {number(
+                          result?.componentScores[
+                            state.info.mode === "choreo" ? "n2" : "engagement"
+                          ],
+                        )}
+                      </td>
                       <td>{number(result?.finalScore)}</td>
                       {Array.from(
                         { length: state.info.judgesCount },
@@ -1490,7 +1708,8 @@ function ResultsPanel({
                               {sheets.length === 0
                                 ? "—"
                                 : validated === sheets.length &&
-                                    sheets.length === 2
+                                    sheets.length ===
+                                      (state.info.mode === "choreo" ? 1 : 2)
                                   ? "Validée"
                                   : "Brouillon"}
                             </td>
@@ -1503,6 +1722,14 @@ function ResultsPanel({
               </tbody>
             </table>
           </div>
+          {state.info.mode === "choreo" &&
+            computed.some(
+              ({ result }) => result?.excludedJudgeScores.length,
+            ) && (
+              <p className="trimmed-mean-note">
+                Notes extrêmes exclues pour la moyenne tronquée.
+              </p>
+            )}
           <CorrectionEditor state={state} />
         </>
       ) : (
@@ -1513,7 +1740,9 @@ function ResultsPanel({
                 <th>Rang</th>
                 <th>Participant</th>
                 <th>Statut</th>
-                <th>Note finale /20</th>
+                <th>
+                  Note finale {state.info.mode === "choreo" ? "/30" : "/20"}
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -1532,7 +1761,14 @@ function ResultsPanel({
                           : statusLabel(entry.status)
                         : "En attente des notes"}
                     </td>
-                    <td>{number(entry?.finalScore)}</td>
+                    <td>
+                      {number(entry?.finalScore)}
+                      {entry?.tieBreak && (
+                        <span className="tie-break-badge">
+                          Départage · {entry.tieBreak.detail}
+                        </span>
+                      )}
+                    </td>
                   </tr>
                 );
               })}
@@ -1559,6 +1795,8 @@ function CorrectionEditor({
   const [passIndex, setPassIndex] = useState(0);
   const [scoreValue, setScoreValue] = useState(0);
   const [reason, setReason] = useState("");
+  if (state.info.mode === "choreo")
+    return <ChoreoCorrectionEditor state={state} validated={validated} />;
   const cells =
     state.rulesProfile?.units.kind === "fixedCells"
       ? state.rulesProfile.units.cells
@@ -1718,6 +1956,165 @@ function CorrectionEditor({
         <p className="correction-count">
           <span aria-hidden="true">●</span> {state.corrections.length}{" "}
           correction
+          {state.corrections.length > 1 ? "s" : ""} tracée
+          {state.corrections.length > 1 ? "s" : ""}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function ChoreoCorrectionEditor({
+  state,
+  validated,
+}: {
+  state: CompetitionState;
+  validated: CompetitionState["scoresheets"];
+}): React.JSX.Element {
+  const send = useTableConnection((value) => value.send);
+  const [sheetKey, setSheetKey] = useState("");
+  const [part, setPart] = useState<"n1" | "n2">("n1");
+  const [phraseIndex, setPhraseIndex] = useState(0);
+  const [criterionId, setCriterionId] = useState("");
+  const [scoreValue, setScoreValue] = useState(0);
+  const [reason, setReason] = useState("");
+  const selectedSheet = validated.find(
+    (sheet) => `${sheet.judgeSlotId}|${sheet.passageId}` === sheetKey,
+  );
+  const passage = state.passages.find(
+    ({ id }) => id === selectedSheet?.passageId,
+  );
+  const project = passage ? state.choreoProjects[passage.entityId] : undefined;
+  const component = state.rulesProfile?.components.find((candidate) =>
+    part === "n1"
+      ? candidate.kind === "perUnitGrid"
+      : candidate.kind === "additiveGrid" && candidate.per === "performance",
+  );
+  const criteria =
+    component?.kind === "perUnitGrid" || component?.kind === "additiveGrid"
+      ? component.criteria
+      : [];
+  return (
+    <section className="correction-editor">
+      <div>
+        <h3>Corrections tracées</h3>
+        <p>
+          Corrigez une valeur N1 ou N2 après confirmation du juge. Le motif est
+          conservé dans le journal d’audit.
+        </p>
+      </div>
+      {validated.length === 0 ? (
+        <p className="hint">Aucune feuille validée à corriger.</p>
+      ) : (
+        <div className="correction-form">
+          <Field label="Feuille">
+            <select
+              value={sheetKey}
+              onChange={(event) => setSheetKey(event.target.value)}
+            >
+              <option value="">Choisir une feuille…</option>
+              {validated.map((sheet) => {
+                const sheetPassage = state.passages.find(
+                  ({ id }) => id === sheet.passageId,
+                );
+                return (
+                  <option
+                    key={`${sheet.judgeSlotId}-${sheet.passageId}`}
+                    value={`${sheet.judgeSlotId}|${sheet.passageId}`}
+                  >
+                    {sheetPassage
+                      ? entityName(state, sheetPassage.entityId)
+                      : "?"}{" "}
+                    · {sheet.judgeSlotId}
+                  </option>
+                );
+              })}
+            </select>
+          </Field>
+          <Field label="Composante">
+            <select
+              value={part}
+              onChange={(event) => {
+                setPart(event.target.value as "n1" | "n2");
+                setCriterionId("");
+              }}
+            >
+              <option value="n1">N1 technique</option>
+              <option value="n2">N2 artistique</option>
+            </select>
+          </Field>
+          {part === "n1" && (
+            <Field label="Phrase">
+              <select
+                value={phraseIndex}
+                onChange={(event) => setPhraseIndex(Number(event.target.value))}
+              >
+                {(project?.phrases ?? []).map((phrase) => (
+                  <option key={phrase.index} value={phrase.index}>
+                    Phrase {phrase.index + 1}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+          <Field label="Critère à corriger">
+            <select
+              value={criterionId}
+              onChange={(event) => setCriterionId(event.target.value)}
+            >
+              <option value="">Choisir…</option>
+              {criteria.map((criterion) => (
+                <option key={criterion.id} value={criterion.id}>
+                  {criterion.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Nouvelle valeur">
+            <input
+              type="number"
+              min="0"
+              step="0.25"
+              value={scoreValue}
+              onChange={(event) => setScoreValue(Number(event.target.value))}
+            />
+          </Field>
+          <Field label="Motif obligatoire">
+            <input
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              placeholder="Ex. valeur confirmée par le juge"
+            />
+          </Field>
+          <Button
+            variant="primary"
+            disabled={!selectedSheet || !criterionId || !reason.trim()}
+            onClick={() => {
+              if (!selectedSheet) return;
+              void send({
+                kind: "CORRECT_SCORE",
+                judgeSlotId: selectedSheet.judgeSlotId,
+                passageId: selectedSheet.passageId,
+                patch:
+                  part === "n1"
+                    ? {
+                        op: "SET_PHRASE_SCORE",
+                        phraseIndex,
+                        criterionId,
+                        value: scoreValue,
+                      }
+                    : { op: "SET_ARTISTIC", criterionId, value: scoreValue },
+                reason,
+              }).then(() => setReason(""));
+            }}
+          >
+            Appliquer la correction
+          </Button>
+        </div>
+      )}
+      {state.corrections.length > 0 && (
+        <p className="correction-count">
+          ● {state.corrections.length} correction
           {state.corrections.length > 1 ? "s" : ""} tracée
           {state.corrections.length > 1 ? "s" : ""}
         </p>

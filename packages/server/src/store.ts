@@ -4,7 +4,10 @@ import {
   rulesProfileSchema,
   type Command,
   type CompetitionState,
+  type CriterionDef,
   type ErrorCode,
+  type Passage,
+  type PenaltyEntry,
   type Role,
   type RulesProfile,
   type ScorePatch,
@@ -152,9 +155,16 @@ export class ApplicationStore {
         "UNMARK_PASS_MISSED",
         "SET_ENGAGEMENT_SCORE",
         "SET_CONNECTION_SCORE",
+        "SET_PHRASE_SCORE",
+        "SET_ARTISTIC_SCORE",
+        "MARK_PHRASE_MISSED",
+        "UNMARK_PHRASE_MISSED",
         "VALIDATE_SCORESHEET",
         "RESOLVE_PROPOSAL",
         "ADD_CUSTOM_CARD",
+        "OPEN_VOTE",
+        "CAST_VOTE",
+        "CLOSE_VOTE",
       ].includes(command.kind)
     ) {
       throw new CommandError(
@@ -243,6 +253,15 @@ export class ApplicationStore {
     switch (command.kind) {
       case "UPDATE_COMPETITION": {
         const count = command.judgesCount ?? state.info.judgesCount;
+        if (
+          command.judgesCount !== undefined &&
+          command.judgesCount !== state.info.judgesCount &&
+          state.votes.some(({ status }) => status === "open")
+        )
+          throw new CommandError(
+            "BAD_STATE",
+            "Impossible de modifier le jury pendant un vote.",
+          );
         if (count < 1 || count > 12) {
           throw new CommandError(
             "OUT_OF_RANGE",
@@ -331,11 +350,32 @@ export class ApplicationStore {
       case "UPSERT_TEAM": {
         this.assertMode(state, "choreo");
         if (
-          command.team.members.filter(({ isCaptain }) => isCaptain).length !== 1
+          command.team.members.filter(
+            ({ isCaptain, role }) => isCaptain && role === "competitor",
+          ).length !== 1 ||
+          command.team.members.some(
+            ({ isCaptain, role }) => isCaptain && role !== "competitor",
+          )
         ) {
           throw new CommandError(
             "BAD_STATE",
             "Une équipe doit avoir exactement un capitaine.",
+          );
+        }
+        const category = state.rulesProfile?.categories.find(
+          ({ id }) => id === state.info.category,
+        );
+        const competitors = command.team.members.filter(
+          ({ role }) => role === "competitor",
+        );
+        if (
+          category?.entity.kind === "team" &&
+          (competitors.length < category.entity.minCompetitors ||
+            competitors.length > category.entity.maxCompetitors)
+        ) {
+          throw new CommandError(
+            "OUT_OF_RANGE",
+            `Cette catégorie exige entre ${category.entity.minCompetitors} et ${category.entity.maxCompetitors} combattants.`,
           );
         }
         const index = state.teams.findIndex(({ id }) => id === command.team.id);
@@ -357,6 +397,35 @@ export class ApplicationStore {
         return;
       case "SET_CHOREO_PROJECT":
         this.assertMode(state, "choreo");
+        if (!state.teams.some(({ id }) => id === command.teamId))
+          throw new CommandError(
+            "UNKNOWN_TARGET",
+            "Cette équipe est introuvable.",
+          );
+        if (
+          state.passages.some(
+            ({ entityId, status }) =>
+              entityId === command.teamId && status !== "pending",
+          )
+        )
+          throw new CommandError(
+            "BAD_STATE",
+            "Le projet chorégraphique ne peut plus être modifié après le début du passage.",
+          );
+        if (
+          command.project.phrases.some(
+            (phrase, index) =>
+              phrase.index !== index ||
+              (state.rulesProfile?.units.kind === "declaredPhrases" &&
+                !state.rulesProfile.units.classes.some(
+                  ({ id }) => id === phrase.classification,
+                )),
+          )
+        )
+          throw new CommandError(
+            "OUT_OF_RANGE",
+            "Les phrases doivent être numérotées dans l’ordre à partir de 1.",
+          );
         state.choreoProjects[command.teamId] = command.project;
         return;
       case "SET_CELL_ORDER":
@@ -412,14 +481,29 @@ export class ApplicationStore {
         return;
       }
       case "START_RUN":
+        if (state.info.mode === "choreo" && command.run === "run2")
+          throw new CommandError(
+            "WRONG_MODE",
+            "La chorégraphie ne comporte qu’un passage.",
+          );
         state.runs[command.run].status = "running";
         state.conduct.currentRun = command.run;
         state.info.status = "running";
         return;
       case "PAUSE_RUN":
+        if (state.info.mode === "choreo" && command.run === "run2")
+          throw new CommandError(
+            "WRONG_MODE",
+            "La chorégraphie ne comporte qu’un passage.",
+          );
         state.runs[command.run].status = "paused";
         return;
       case "END_RUN":
+        if (state.info.mode === "choreo" && command.run === "run2")
+          throw new CommandError(
+            "WRONG_MODE",
+            "La chorégraphie ne comporte qu’un passage.",
+          );
         state.runs[command.run].status = "done";
         return;
       case "START_PASSAGE": {
@@ -434,39 +518,100 @@ export class ApplicationStore {
         passage.startedAtMs ??= Date.now();
         state.conduct.currentPassageId = passage.id;
         state.conduct.currentRun = passage.run;
-        return;
-      }
-      case "PAUSE_PASSAGE":
-        this.passage(state, command.passageId).status = "paused";
-        return;
-      case "END_PASSAGE": {
-        const passage = this.passage(state, command.passageId);
-        passage.status = "done";
-        passage.endedAtMs = Date.now();
-        passage.recordedTimes.durationMs ??= this.elapsed(
-          state.conduct.timers.passage,
-        );
-        state.conduct.currentPassageId = null;
-        return;
-      }
-      case "TIMER_START": {
-        const timer = state.conduct.timers[command.timer];
-        if (timer.status !== "running") {
-          timer.status = "running";
-          timer.startedAtServerMs = Date.now();
+        if (state.info.mode === "choreo") {
+          const phrases = state.choreoProjects[passage.entityId]?.phrases ?? [];
+          if (phrases.length === 0)
+            throw new CommandError(
+              "BAD_STATE",
+              "Le projet chorégraphique doit contenir au moins une phrase.",
+            );
+          state.conduct.currentPhraseIndex ??= 0;
         }
         return;
       }
-      case "TIMER_STOP": {
+      case "PAUSE_PASSAGE": {
+        const passage = this.passage(state, command.passageId);
+        if (passage.status !== "running")
+          throw new CommandError(
+            "BAD_STATE",
+            "Seul un passage en cours peut être mis en pause.",
+          );
+        passage.status = "paused";
+        if (state.info.mode === "kata")
+          this.stopTimer(state.conduct.timers.passage);
+        else {
+          this.stopTimer(state.conduct.timers.performance);
+          if (state.conduct.timers.opposition.status === "running") {
+            this.stopTimer(state.conduct.timers.opposition);
+            state.conduct.timers.opposition.lastStoppedAtServerMs = Date.now();
+          }
+        }
+        return;
+      }
+      case "END_PASSAGE": {
+        const passage = this.passage(state, command.passageId);
+        if (passage.status !== "running" && passage.status !== "paused")
+          throw new CommandError(
+            "BAD_STATE",
+            "Ce passage ne peut pas être terminé dans son état actuel.",
+          );
+        passage.status = "done";
+        passage.endedAtMs = Date.now();
+        if (state.info.mode === "kata") {
+          this.stopTimer(state.conduct.timers.passage);
+          passage.recordedTimes.durationMs ??= this.elapsed(
+            state.conduct.timers.passage,
+          );
+        } else {
+          this.finishOppositionGrace(state);
+          this.stopTimer(state.conduct.timers.performance);
+          this.stopTimer(state.conduct.timers.opposition);
+          passage.recordedTimes.performanceMs ??= this.elapsed(
+            state.conduct.timers.performance,
+          );
+          passage.recordedTimes.oppositionMs ??= this.elapsed(
+            state.conduct.timers.opposition,
+          );
+          this.updateTimePenaltySuggestions(state, passage);
+        }
+        state.conduct.currentPassageId = null;
+        state.conduct.currentPhraseIndex = null;
+        return;
+      }
+      case "TIMER_START": {
+        this.assertTimerMode(state, command.timer);
+        this.assertPassageRunning(state);
         const timer = state.conduct.timers[command.timer];
-        timer.accumulatedMs = this.elapsed(timer);
-        timer.status = "paused";
-        timer.startedAtServerMs = null;
-        timer.lastStoppedAtServerMs = Date.now();
+        if (timer.status === "running")
+          throw new CommandError("BAD_STATE", "Ce chronomètre est déjà lancé.");
+        if (command.timer === "opposition") this.finishOppositionGrace(state);
+        timer.status = "running";
+        timer.startedAtServerMs = Date.now();
+        return;
+      }
+      case "TIMER_STOP": {
+        this.assertTimerMode(state, command.timer);
+        this.assertPassageRunning(state);
+        const timer = state.conduct.timers[command.timer];
+        if (timer.status !== "running")
+          throw new CommandError(
+            "BAD_STATE",
+            "Ce chronomètre n’est pas lancé.",
+          );
+        this.stopTimer(timer);
+        timer.lastStoppedAtServerMs =
+          command.timer === "opposition" ? Date.now() : null;
         return;
       }
       case "TIMER_ADJUST": {
+        this.assertTimerMode(state, command.timer);
+        this.assertPassageRunning(state);
         const timer = state.conduct.timers[command.timer];
+        if (timer.status === "idle")
+          throw new CommandError(
+            "BAD_STATE",
+            "Lancez le chronomètre avant de l’ajuster.",
+          );
         timer.accumulatedMs = Math.max(
           0,
           timer.accumulatedMs + command.deltaMs,
@@ -474,9 +619,123 @@ export class ApplicationStore {
         return;
       }
       case "TIMER_RESET":
+        this.assertTimerMode(state, command.timer);
+        this.assertPassageRunning(state);
         state.conduct.timers[command.timer] = emptyTimer();
         return;
+      case "SET_RECORDED_TIMES": {
+        const passage = this.passage(state, command.passageId);
+        if (state.info.mode === "kata") {
+          if (
+            command.performanceMs !== undefined ||
+            command.oppositionMs !== undefined
+          )
+            throw new CommandError(
+              "WRONG_MODE",
+              "Les temps de performance et d’opposition sont réservés à la chorégraphie.",
+            );
+        } else if (command.durationMs !== undefined) {
+          throw new CommandError(
+            "WRONG_MODE",
+            "Le temps de passage simple est réservé au kata.",
+          );
+        }
+        const values = [
+          command.durationMs,
+          command.performanceMs,
+          command.oppositionMs,
+        ].filter((value): value is number => value !== undefined);
+        if (values.some((value) => !Number.isInteger(value) || value < 0))
+          throw new CommandError(
+            "OUT_OF_RANGE",
+            "Les temps enregistrés doivent être positifs.",
+          );
+        const performanceMs =
+          command.performanceMs ?? passage.recordedTimes.performanceMs;
+        const oppositionMs =
+          command.oppositionMs ?? passage.recordedTimes.oppositionMs;
+        if (
+          performanceMs !== null &&
+          oppositionMs !== null &&
+          oppositionMs > performanceMs
+        )
+          throw new CommandError(
+            "OUT_OF_RANGE",
+            "Le temps d’opposition ne peut pas dépasser la performance.",
+          );
+        if (command.durationMs !== undefined)
+          passage.recordedTimes.durationMs = command.durationMs;
+        if (command.performanceMs !== undefined)
+          passage.recordedTimes.performanceMs = command.performanceMs;
+        if (command.oppositionMs !== undefined)
+          passage.recordedTimes.oppositionMs = command.oppositionMs;
+        this.updateTimePenaltySuggestions(state, passage);
+        return;
+      }
+      case "SET_CURRENT_PHRASE": {
+        this.assertMode(state, "choreo");
+        const passage = this.passage(state, command.passageId);
+        if (
+          state.conduct.currentPassageId !== passage.id ||
+          passage.status !== "running"
+        )
+          throw new CommandError(
+            "BAD_STATE",
+            "La phrase courante ne peut être pilotée que pendant la performance.",
+          );
+        const phrases = state.choreoProjects[passage.entityId]?.phrases ?? [];
+        if (
+          command.phraseIndex < 0 ||
+          command.phraseIndex >= phrases.length ||
+          !Number.isInteger(command.phraseIndex)
+        )
+          throw new CommandError("OUT_OF_RANGE", "Cette phrase n’existe pas.");
+        state.conduct.currentPhraseIndex = command.phraseIndex;
+        return;
+      }
       case "PROPOSE_CARD":
+        {
+          const entity =
+            state.info.mode === "kata"
+              ? state.competitors.find(({ id }) => id === command.entityId)
+              : state.teams.find(({ id }) => id === command.entityId);
+          const definition = state.rulesProfile?.cards.find(
+            ({ id, color, enabled }) =>
+              id === command.reasonCode && color === command.card && enabled,
+          );
+          if (!entity || !definition || command.card === "green")
+            throw new CommandError(
+              "UNKNOWN_TARGET",
+              "Ce carton ou ce participant est introuvable.",
+            );
+          if (
+            command.passageId !== null &&
+            this.passage(state, command.passageId).entityId !== command.entityId
+          )
+            throw new CommandError(
+              "BAD_STATE",
+              "Ce passage ne correspond pas au participant.",
+            );
+          if (!Number.isInteger(command.count ?? 1) || (command.count ?? 1) < 1)
+            throw new CommandError(
+              "OUT_OF_RANGE",
+              "Le nombre de cartons doit être positif.",
+            );
+          if (
+            definition.effect.kind === "formula" &&
+            state.penalties.some(
+              (entry) =>
+                entry.entityId === command.entityId &&
+                entry.passageId === command.passageId &&
+                entry.reasonCode === command.reasonCode &&
+                entry.status !== "rejected",
+            )
+          )
+            throw new CommandError(
+              "BAD_STATE",
+              "Cette pénalité chronométrique a déjà été proposée.",
+            );
+        }
         state.penalties.push({
           id: randomUUID(),
           kind: "card",
@@ -756,8 +1015,107 @@ export class ApplicationStore {
         });
         return;
       }
+      case "SET_PHRASE_SCORE": {
+        const passage = this.choreoScorePassage(
+          state,
+          context,
+          command.passageId,
+        );
+        this.assertChoreoPhrase(state, passage.entityId, command.phraseIndex);
+        this.assertPhraseAvailable(state, passage.status, command.phraseIndex);
+        const component = state.rulesProfile?.components.find(
+          (candidate) => candidate.kind === "perUnitGrid",
+        );
+        const criterion =
+          component?.kind === "perUnitGrid"
+            ? component.criteria.find(({ id }) => id === command.criterionId)
+            : undefined;
+        if (!criterion)
+          throw new CommandError(
+            "UNKNOWN_TARGET",
+            "Ce critère technique n’existe pas.",
+          );
+        this.assertCriterionValue(criterion, command.value);
+        const sheet = this.sheet(state, context.slotId, command.passageId);
+        this.ensureDraft(sheet);
+        sheet.phraseScores = sheet.phraseScores.filter(
+          ({ phraseIndex, criterionId }) =>
+            phraseIndex !== command.phraseIndex ||
+            criterionId !== command.criterionId,
+        );
+        sheet.phraseScores.push({
+          phraseIndex: command.phraseIndex,
+          criterionId: command.criterionId,
+          value: command.value,
+        });
+        return;
+      }
+      case "SET_ARTISTIC_SCORE": {
+        this.choreoScorePassage(state, context, command.passageId);
+        const component = state.rulesProfile?.components.find(
+          (candidate) =>
+            candidate.kind === "additiveGrid" &&
+            candidate.per === "performance",
+        );
+        const criterion =
+          component?.kind === "additiveGrid"
+            ? component.criteria.find(({ id }) => id === command.criterionId)
+            : undefined;
+        if (!criterion)
+          throw new CommandError(
+            "UNKNOWN_TARGET",
+            "Ce critère artistique n’existe pas.",
+          );
+        this.assertCriterionValue(criterion, command.value);
+        const sheet = this.sheet(state, context.slotId, command.passageId);
+        this.ensureDraft(sheet);
+        sheet.artistic = sheet.artistic.filter(
+          ({ criterionId }) => criterionId !== command.criterionId,
+        );
+        sheet.artistic.push({
+          criterionId: command.criterionId,
+          value: command.value,
+        });
+        return;
+      }
+      case "MARK_PHRASE_MISSED":
+      case "UNMARK_PHRASE_MISSED": {
+        const passage = this.choreoScorePassage(
+          state,
+          context,
+          command.passageId,
+        );
+        this.assertChoreoPhrase(state, passage.entityId, command.phraseIndex);
+        this.assertPhraseAvailable(state, passage.status, command.phraseIndex);
+        const sheet = this.sheet(state, context.slotId, command.passageId);
+        this.ensureDraft(sheet);
+        const marked = sheet.missedPhrases.includes(command.phraseIndex);
+        if (
+          (command.kind === "MARK_PHRASE_MISSED" && marked) ||
+          (command.kind === "UNMARK_PHRASE_MISSED" && !marked)
+        )
+          throw new CommandError(
+            "BAD_STATE",
+            marked
+              ? "Cette phrase est déjà marquée non réalisée."
+              : "Cette phrase n’est pas marquée non réalisée.",
+          );
+        sheet.missedPhrases = sheet.missedPhrases.filter(
+          (index) => index !== command.phraseIndex,
+        );
+        if (command.kind === "MARK_PHRASE_MISSED") {
+          sheet.missedPhrases.push(command.phraseIndex);
+          sheet.phraseScores = sheet.phraseScores.filter(
+            ({ phraseIndex }) => phraseIndex !== command.phraseIndex,
+          );
+        }
+        return;
+      }
       case "VALIDATE_SCORESHEET": {
-        const passage = this.scorePassage(state, context, command.passageId);
+        const passage =
+          state.info.mode === "choreo"
+            ? this.choreoScorePassage(state, context, command.passageId)
+            : this.scorePassage(state, context, command.passageId);
         const sheet = this.sheet(state, context.slotId, command.passageId);
         this.ensureDraft(sheet);
         if (passage.status !== "done")
@@ -765,7 +1123,51 @@ export class ApplicationStore {
             "BAD_STATE",
             "Le passage doit être terminé avant de valider les notes.",
           );
-        if (passage.run === "run2") {
+        if (state.info.mode === "choreo") {
+          const phrases = state.choreoProjects[passage.entityId]?.phrases ?? [];
+          const technical = state.rulesProfile?.components.find(
+            (candidate) => candidate.kind === "perUnitGrid",
+          );
+          const artistic = state.rulesProfile?.components.find(
+            (candidate) =>
+              candidate.kind === "additiveGrid" &&
+              candidate.per === "performance",
+          );
+          const missing: string[] = [];
+          for (const phrase of phrases) {
+            if (sheet.missedPhrases.includes(phrase.index)) continue;
+            const count =
+              technical?.kind === "perUnitGrid"
+                ? technical.criteria.filter(
+                    (criterion) =>
+                      !sheet.phraseScores.some(
+                        (entry) =>
+                          entry.phraseIndex === phrase.index &&
+                          entry.criterionId === criterion.id,
+                      ),
+                  ).length
+                : 0;
+            if (count > 0)
+              missing.push(
+                `${count} critère${count > 1 ? "s" : ""} non renseigné${count > 1 ? "s" : ""} pour la phrase ${phrase.index + 1}`,
+              );
+          }
+          const artisticMissing =
+            artistic?.kind === "additiveGrid"
+              ? artistic.criteria.filter(
+                  (criterion) =>
+                    !sheet.artistic.some(
+                      (entry) => entry.criterionId === criterion.id,
+                    ),
+                ).length
+              : 0;
+          if (artisticMissing > 0)
+            missing.push(
+              `${artisticMissing} critère${artisticMissing > 1 ? "s" : ""} artistique${artisticMissing > 1 ? "s" : ""} non renseigné${artisticMissing > 1 ? "s" : ""}`,
+            );
+          if (missing.length > 0)
+            throw new CommandError("SHEET_INCOMPLETE", missing.join(" ; "));
+        } else if (passage.run === "run2") {
           const component = state.rulesProfile?.components.find(
             (candidate) =>
               candidate.kind === "additiveGrid" && candidate.runId === "run2",
@@ -809,7 +1211,7 @@ export class ApplicationStore {
         return;
       }
       case "RESOLVE_PROPOSAL": {
-        if (context.role !== "president")
+        if (context.role !== "president" || context.slotId !== "president")
           throw new CommandError(
             "ROLE_FORBIDDEN",
             "Seul le président peut valider une proposition.",
@@ -829,6 +1231,14 @@ export class ApplicationStore {
           throw new CommandError(
             "BAD_STATE",
             "Cette proposition a déjà été résolue.",
+          );
+        if (
+          proposal.status === "proposed" &&
+          this.penaltyRequiresVote(state, proposal)
+        )
+          throw new CommandError(
+            "BAD_STATE",
+            "Cette pénalité est soumise au vote du jury.",
           );
         proposal.status = command.decision;
         proposal.resolvedAtMs = Date.now();
@@ -915,6 +1325,110 @@ export class ApplicationStore {
           entity.status = "eliminated";
         return;
       }
+      case "OPEN_VOTE": {
+        if (context.role !== "table" && context.role !== "president")
+          throw new CommandError(
+            "ROLE_FORBIDDEN",
+            "Seule la table ou le président peut ouvrir un vote.",
+          );
+        if (context.role === "president" && context.slotId !== "president")
+          throw new CommandError(
+            "SLOT_NOT_CLAIMED",
+            "Sélectionnez d’abord la place du président.",
+          );
+        if (state.votes.some(({ status }) => status === "open"))
+          throw new CommandError(
+            "VOTE_ALREADY_OPEN",
+            "Un vote est déjà en cours.",
+          );
+        if (command.subject.kind === "greenCard") {
+          this.passage(state, command.subject.passageId);
+          const bonus = state.rulesProfile?.bonuses.find(
+            ({ id }) => id === "greenCard",
+          );
+          if (
+            !bonus?.requiresVote ||
+            !state.rulesProfile?.vote.votedEvents.includes("bonuses")
+          )
+            throw new CommandError(
+              "BAD_STATE",
+              "Le carton vert ne requiert pas de vote dans ce règlement.",
+            );
+        } else {
+          const proposalId = command.subject.proposalId;
+          const proposal = state.penalties.find(({ id }) => id === proposalId);
+          if (!proposal)
+            throw new CommandError(
+              "UNKNOWN_TARGET",
+              "Cette proposition est introuvable.",
+            );
+          if (
+            proposal.status !== "proposed" ||
+            !this.penaltyRequiresVote(state, proposal)
+          )
+            throw new CommandError(
+              "BAD_STATE",
+              "Cette proposition ne peut pas être soumise au vote.",
+            );
+        }
+        const electorate = state.slots
+          .filter(
+            ({ slotId, claimed }) =>
+              claimed &&
+              (slotId.startsWith("judge-") ||
+                (slotId === "president" &&
+                  state.rulesProfile?.vote.presidentVotes)),
+          )
+          .map(({ slotId }) => slotId);
+        state.votes.push({
+          id: randomUUID(),
+          subject: command.subject,
+          openedBy: context.role,
+          openedAtMs: Date.now(),
+          electorate,
+          ballots: {},
+          status: "open",
+          closedReason: null,
+          result: null,
+          closedAtMs: null,
+        });
+        return;
+      }
+      case "CAST_VOTE": {
+        if (!context.slotId)
+          throw new CommandError(
+            "SLOT_NOT_CLAIMED",
+            "Sélectionnez d’abord votre place dans le jury.",
+          );
+        const vote = state.votes.find(({ id }) => id === command.voteId);
+        if (!vote)
+          throw new CommandError("UNKNOWN_TARGET", "Ce vote est introuvable.");
+        if (vote.status !== "open")
+          throw new CommandError("VOTE_NOT_OPEN", "Ce vote est clos.");
+        if (!vote.electorate.includes(context.slotId))
+          throw new CommandError(
+            "BAD_STATE",
+            "Cette place ne fait pas partie de l’électorat.",
+          );
+        vote.ballots[context.slotId] = command.choice;
+        if (vote.electorate.every((slotId) => vote.ballots[slotId]))
+          this.closeVote(state, vote, "all-voted", false);
+        return;
+      }
+      case "CLOSE_VOTE": {
+        if (context.role !== "president" || context.slotId !== "president")
+          throw new CommandError(
+            "ROLE_FORBIDDEN",
+            "Seul le président peut clore un vote.",
+          );
+        const vote = state.votes.find(({ id }) => id === command.voteId);
+        if (!vote)
+          throw new CommandError("UNKNOWN_TARGET", "Ce vote est introuvable.");
+        if (vote.status !== "open")
+          throw new CommandError("VOTE_NOT_OPEN", "Ce vote est déjà clos.");
+        this.closeVote(state, vote, "president", command.cancel === true);
+        return;
+      }
     }
   }
 
@@ -971,13 +1485,19 @@ export class ApplicationStore {
           ) as CompetitionState,
       ),
     );
-    return results.map(({ competitionId, info }) => ({
-      competitionId,
-      name: info.name,
-      mode: info.mode,
-      date: info.date,
-      status: info.status,
-    }));
+    return results
+      .sort((left, right) => {
+        if (left.competitionId === this.state?.competitionId) return 1;
+        if (right.competitionId === this.state?.competitionId) return -1;
+        return left.info.name.localeCompare(right.info.name, "fr");
+      })
+      .map(({ competitionId, info }) => ({
+        competitionId,
+        name: info.name,
+        mode: info.mode,
+        date: info.date,
+        status: info.status,
+      }));
   }
 
   private requireState(): CompetitionState {
@@ -1002,6 +1522,279 @@ export class ApplicationStore {
     if (!passage)
       throw new CommandError("UNKNOWN_TARGET", "Ce passage est introuvable.");
     return passage;
+  }
+
+  private choreoScorePassage(
+    state: CompetitionState,
+    context: { role: Role; slotId: SlotId | null },
+    passageId: string,
+  ): Passage {
+    if (
+      (context.role !== "judge" ||
+        context.slotId?.startsWith("judge-") !== true) &&
+      !(
+        context.role === "president" &&
+        context.slotId === "president" &&
+        state.info.presidentScores
+      )
+    )
+      throw new CommandError(
+        "ROLE_FORBIDDEN",
+        "Ce rôle ne tient pas de feuille de notation.",
+      );
+    this.assertMode(state, "choreo");
+    const passage = this.passage(state, passageId);
+    if (passage.status === "pending")
+      throw new CommandError(
+        "BAD_STATE",
+        "Ce passage n’a pas encore été lancé.",
+      );
+    return passage;
+  }
+
+  private assertChoreoPhrase(
+    state: CompetitionState,
+    entityId: string,
+    phraseIndex: number,
+  ): void {
+    const phrases = state.choreoProjects[entityId]?.phrases ?? [];
+    if (
+      !Number.isInteger(phraseIndex) ||
+      phraseIndex < 0 ||
+      phraseIndex >= phrases.length
+    )
+      throw new CommandError("OUT_OF_RANGE", "Cette phrase n’existe pas.");
+  }
+
+  private assertPhraseAvailable(
+    state: CompetitionState,
+    status: Passage["status"],
+    phraseIndex: number,
+  ): void {
+    if (
+      status === "running" &&
+      (state.conduct.currentPhraseIndex === null ||
+        phraseIndex > state.conduct.currentPhraseIndex)
+    )
+      throw new CommandError(
+        "BAD_STATE",
+        "Cette phrase n’est pas encore en cours.",
+      );
+  }
+
+  private assertCriterionValue(criterion: CriterionDef, value: number): void {
+    const minimum =
+      criterion.input.kind === "levels"
+        ? Math.min(...criterion.input.levels.map((level) => level.value))
+        : criterion.input.min;
+    const valid =
+      criterion.input.kind === "levels"
+        ? criterion.input.levels.some((level) => level.value === value)
+        : criterion.input.kind === "integer"
+          ? Number.isInteger(value)
+          : Math.abs(
+              (value - criterion.input.min) / criterion.input.stepValue -
+                Math.round(
+                  (value - criterion.input.min) / criterion.input.stepValue,
+                ),
+            ) < 1e-9;
+    if (
+      !Number.isFinite(value) ||
+      value < minimum ||
+      value > criterion.max ||
+      !valid
+    )
+      throw new CommandError(
+        "OUT_OF_RANGE",
+        "Cette valeur n’appartient pas à l’échelle.",
+      );
+  }
+
+  private assertTimerMode(
+    state: CompetitionState,
+    timer: "passage" | "performance" | "opposition",
+  ): void {
+    const allowed =
+      state.info.mode === "kata"
+        ? timer === "passage"
+        : timer === "performance" || timer === "opposition";
+    if (!allowed)
+      throw new CommandError(
+        "WRONG_MODE",
+        "Ce chronomètre ne correspond pas au mode de la compétition.",
+      );
+  }
+
+  private assertPassageRunning(state: CompetitionState): void {
+    const passage = state.passages.find(
+      ({ id }) => id === state.conduct.currentPassageId,
+    );
+    if (!passage || passage.status !== "running")
+      throw new CommandError(
+        "BAD_STATE",
+        "Un passage doit être en cours pour piloter le chronomètre.",
+      );
+  }
+
+  private stopTimer(timer: TimerState): void {
+    if (timer.status === "running") timer.accumulatedMs = this.elapsed(timer);
+    if (timer.status !== "idle") timer.status = "paused";
+    timer.startedAtServerMs = null;
+  }
+
+  private finishOppositionGrace(state: CompetitionState): void {
+    const timer = state.conduct.timers.opposition;
+    if (timer.lastStoppedAtServerMs === null) return;
+    const category = state.rulesProfile?.categories.find(
+      ({ id }) => id === state.info.category,
+    );
+    const timing = category?.timing.find(
+      ({ runId }) => runId === "performance",
+    );
+    const graceMs = (timing?.opposition?.graceSeconds ?? 0) * 1_000;
+    timer.accumulatedMs += Math.min(
+      Date.now() - timer.lastStoppedAtServerMs,
+      graceMs,
+    );
+    timer.lastStoppedAtServerMs = null;
+  }
+
+  private updateTimePenaltySuggestions(
+    state: CompetitionState,
+    passage: Passage,
+  ): void {
+    passage.timePenaltySuggestion = [];
+    if (state.info.mode !== "choreo") return;
+    const profile = state.rulesProfile;
+    const category = profile?.categories.find(
+      ({ id }) => id === state.info.category,
+    );
+    const timing = category?.timing.find(
+      ({ runId }) => runId === "performance",
+    );
+    const performanceMs = passage.recordedTimes.performanceMs;
+    if (!profile || !timing || performanceMs === null) return;
+    const performanceSeconds = performanceMs / 1_000;
+    for (const formula of profile.formulaPenalties) {
+      let measure = 0;
+      if (formula.input === "overDurationSeconds")
+        measure = Math.max(
+          0,
+          performanceSeconds - (timing.maxSeconds ?? Infinity),
+        );
+      else if (formula.input === "underDurationSeconds")
+        measure = Math.max(0, (timing.minSeconds ?? 0) - performanceSeconds);
+      else if (
+        timing.opposition &&
+        passage.recordedTimes.oppositionMs !== null &&
+        performanceSeconds > 0
+      )
+        measure = Math.max(
+          0,
+          timing.opposition.minPercentOfPerformance -
+            (passage.recordedTimes.oppositionMs / performanceMs) * 100,
+        );
+      if (measure <= 1e-9) continue;
+      const count =
+        formula.unit.kind === "startedSlice"
+          ? Math.ceil((measure - 1e-9) / formula.unit.sliceSeconds)
+          : Math.ceil(measure - 1e-9);
+      const card = profile.cards.find(
+        (candidate) =>
+          candidate.effect.kind === "formula" &&
+          candidate.effect.formulaPenaltyId === formula.id,
+      );
+      const roundedMeasure = Number(measure.toFixed(1));
+      const detail =
+        formula.input === "overDurationSeconds"
+          ? `Dépassement ${roundedMeasure.toLocaleString("fr-FR")} s → carton rouge ×${count} (−${count})`
+          : formula.input === "underDurationSeconds"
+            ? `Durée minimale non atteinte de ${roundedMeasure.toLocaleString("fr-FR")} s → carton rouge ×${count} (−${count})`
+            : `${count} % d’opposition manquant${count > 1 ? "s" : ""} → −${count}`;
+      passage.timePenaltySuggestion.push({
+        reasonCode: card?.id ?? formula.id,
+        card: card?.color === "red" ? "red" : null,
+        count,
+        detail,
+      });
+    }
+  }
+
+  private penaltyRequiresVote(
+    state: CompetitionState,
+    proposal: PenaltyEntry,
+  ): boolean {
+    const profile = state.rulesProfile;
+    if (!profile) return false;
+    if (proposal.kind === "fixed-penalty") {
+      const definition = profile.fixedPenalties.find(
+        ({ id }) => id === proposal.penaltyId,
+      );
+      return (
+        definition?.requiresVote === true &&
+        profile.vote.votedEvents.includes("fixedPenalties")
+      );
+    }
+    if (proposal.reasonCode === "greenCard")
+      return profile.vote.votedEvents.includes("bonuses");
+    const definition = profile.cards.find(
+      ({ id }) => id === proposal.reasonCode,
+    );
+    if (definition)
+      return (
+        definition.requiresVote &&
+        profile.vote.votedEvents.includes("cards") &&
+        !profile.vote.exemptCardIds.includes(definition.id)
+      );
+    return profile.vote.votedEvents.includes("cards");
+  }
+
+  private closeVote(
+    state: CompetitionState,
+    vote: CompetitionState["votes"][number],
+    reason: "president" | "all-voted",
+    cancelled: boolean,
+  ): void {
+    vote.status = "closed";
+    vote.closedAtMs = Date.now();
+    if (cancelled) {
+      vote.closedReason = "cancelled";
+      vote.result = null;
+      return;
+    }
+    vote.closedReason = reason;
+    const yes = Object.values(vote.ballots).filter(
+      (choice) => choice === "for",
+    ).length;
+    vote.result =
+      yes > Math.floor(vote.electorate.length / 2) ? "accepted" : "rejected";
+    if (vote.subject.kind === "penalty") {
+      const proposalId = vote.subject.proposalId;
+      const proposal = state.penalties.find(({ id }) => id === proposalId);
+      if (proposal)
+        proposal.status =
+          vote.result === "accepted" ? "awaiting-president" : "rejected";
+      return;
+    }
+    if (vote.result !== "accepted") return;
+    const passage = this.passage(state, vote.subject.passageId);
+    state.penalties.push({
+      id: randomUUID(),
+      kind: "card",
+      card: "green",
+      penaltyId: null,
+      entityId: passage.entityId,
+      passageId: passage.id,
+      reasonCode: "greenCard",
+      customLabel: null,
+      customValue: null,
+      count: 1,
+      status: "awaiting-president",
+      origin: "vote",
+      proposedAtMs: vote.openedAtMs,
+      resolvedAtMs: null,
+      note: null,
+    });
   }
 
   private scorePassage(
@@ -1168,6 +1961,64 @@ export class ApplicationStore {
         ({ cellId }) => cellId !== patch.cellId,
       );
       sheet.connections.push({ cellId: patch.cellId, value: patch.value });
+    } else if (patch.op === "SET_PHRASE_SCORE") {
+      const passage = this.passage(state, sheet.passageId);
+      this.assertMode(state, "choreo");
+      this.assertChoreoPhrase(state, passage.entityId, patch.phraseIndex);
+      const component = state.rulesProfile?.components.find(
+        (candidate) => candidate.kind === "perUnitGrid",
+      );
+      const criterion =
+        component?.kind === "perUnitGrid"
+          ? component.criteria.find(({ id }) => id === patch.criterionId)
+          : undefined;
+      if (!criterion)
+        throw new CommandError(
+          "UNKNOWN_TARGET",
+          "Ce critère technique n’existe pas.",
+        );
+      this.assertCriterionValue(criterion, patch.value);
+      sheet.phraseScores = sheet.phraseScores.filter(
+        ({ phraseIndex, criterionId }) =>
+          phraseIndex !== patch.phraseIndex ||
+          criterionId !== patch.criterionId,
+      );
+      sheet.phraseScores.push({
+        phraseIndex: patch.phraseIndex,
+        criterionId: patch.criterionId,
+        value: patch.value,
+      });
+    } else if (patch.op === "SET_PHRASE_MISSED") {
+      const passage = this.passage(state, sheet.passageId);
+      this.assertMode(state, "choreo");
+      this.assertChoreoPhrase(state, passage.entityId, patch.phraseIndex);
+      sheet.missedPhrases = sheet.missedPhrases.filter(
+        (index) => index !== patch.phraseIndex,
+      );
+      if (patch.missed) sheet.missedPhrases.push(patch.phraseIndex);
+    } else if (patch.op === "SET_ARTISTIC") {
+      this.assertMode(state, "choreo");
+      const component = state.rulesProfile?.components.find(
+        (candidate) =>
+          candidate.kind === "additiveGrid" && candidate.per === "performance",
+      );
+      const criterion =
+        component?.kind === "additiveGrid"
+          ? component.criteria.find(({ id }) => id === patch.criterionId)
+          : undefined;
+      if (!criterion)
+        throw new CommandError(
+          "UNKNOWN_TARGET",
+          "Ce critère artistique n’existe pas.",
+        );
+      this.assertCriterionValue(criterion, patch.value);
+      sheet.artistic = sheet.artistic.filter(
+        ({ criterionId }) => criterionId !== patch.criterionId,
+      );
+      sheet.artistic.push({
+        criterionId: patch.criterionId,
+        value: patch.value,
+      });
     }
   }
 

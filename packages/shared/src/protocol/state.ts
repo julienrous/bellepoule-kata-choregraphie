@@ -126,6 +126,23 @@ export interface PenaltyEntry {
   note: string | null;
 }
 
+export type VoteSubject =
+  | { kind: "greenCard"; passageId: string }
+  | { kind: "penalty"; proposalId: string };
+
+export interface Vote {
+  id: string;
+  subject: VoteSubject;
+  openedBy: "table" | "president";
+  openedAtMs: number;
+  electorate: SlotId[];
+  ballots: Partial<Record<SlotId, "for" | "against" | "abstain">>;
+  status: "open" | "closed";
+  closedReason: "president" | "all-voted" | "cancelled" | null;
+  result: "accepted" | "rejected" | null;
+  closedAtMs: number | null;
+}
+
 export type ScorePatch =
   | {
       op: "ADD_DEDUCTION";
@@ -199,7 +216,7 @@ export interface CompetitionState {
   };
   scoresheets: Scoresheet[];
   penalties: PenaltyEntry[];
-  votes: Array<Record<string, unknown>>;
+  votes: Vote[];
   corrections: CorrectionRecord[];
   slots: SlotState[];
   publicDisplay: { publishedPassageIds: string[] };

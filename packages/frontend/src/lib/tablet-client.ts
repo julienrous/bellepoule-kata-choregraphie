@@ -157,8 +157,14 @@ function openSocket(
         );
         persistOutbox(activeRole, remaining);
         set({ outbox: remaining });
-        pending.get(message.cmdId)?.reject(new Error(message.message));
+        if (message.code === "VOTE_NOT_OPEN")
+          pending.get(message.cmdId)?.resolve();
+        else pending.get(message.cmdId)?.reject(new Error(message.message));
         pending.delete(message.cmdId);
+      }
+      if (message.code === "VOTE_NOT_OPEN") {
+        set({ error: null, errorCode: null });
+        return;
       }
       if (message.code === "INVALID_TOKEN" || message.code === "SLOT_REVOKED") {
         localStorage.removeItem(tokenKey(activeRole));

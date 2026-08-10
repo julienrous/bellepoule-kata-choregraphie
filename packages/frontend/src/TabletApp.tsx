@@ -155,6 +155,34 @@ function effectiveSheet(
         ({ cellId }) => cellId !== cmd.cellId,
       );
       sheet.connections.push({ cellId: cmd.cellId, value: cmd.value });
+    } else if (cmd.kind === "SET_PHRASE_SCORE") {
+      sheet.phraseScores = sheet.phraseScores.filter(
+        ({ phraseIndex, criterionId }) =>
+          phraseIndex !== cmd.phraseIndex || criterionId !== cmd.criterionId,
+      );
+      sheet.phraseScores.push({
+        phraseIndex: cmd.phraseIndex,
+        criterionId: cmd.criterionId,
+        value: cmd.value,
+      });
+    } else if (cmd.kind === "SET_ARTISTIC_SCORE") {
+      sheet.artistic = sheet.artistic.filter(
+        ({ criterionId }) => criterionId !== cmd.criterionId,
+      );
+      sheet.artistic.push({ criterionId: cmd.criterionId, value: cmd.value });
+    } else if (
+      cmd.kind === "MARK_PHRASE_MISSED" ||
+      cmd.kind === "UNMARK_PHRASE_MISSED"
+    ) {
+      sheet.missedPhrases = sheet.missedPhrases.filter(
+        (phraseIndex) => phraseIndex !== cmd.phraseIndex,
+      );
+      if (cmd.kind === "MARK_PHRASE_MISSED") {
+        sheet.missedPhrases.push(cmd.phraseIndex);
+        sheet.phraseScores = sheet.phraseScores.filter(
+          ({ phraseIndex }) => phraseIndex !== cmd.phraseIndex,
+        );
+      }
     }
   }
   return sheet;
@@ -380,18 +408,12 @@ function JudgeApp(): React.JSX.Element {
   const [run, setRun] = useState<"run1" | "run2">("run1");
   const [passageId, setPassageId] = useState<string | null>(null);
   const [entryPosition, setEntryPosition] = useState(0);
+  const [choreoPart, setChoreoPart] = useState<"n1" | "n2">("n1");
   if (!state)
     return (
       <div className="tablet-loading">
         <ConnectionBanner />
         Aucune compétition chargée.
-      </div>
-    );
-  if (state.info.mode !== "kata")
-    return (
-      <div className="tablet-loading">
-        <ConnectionBanner />
-        La saisie chorégraphique sera disponible en phase 5.
       </div>
     );
   const passage = state.passages.find(({ id }) => id === passageId) ?? null;
@@ -403,23 +425,57 @@ function JudgeApp(): React.JSX.Element {
     setRun(selected.run);
     setPassageId(selected.id);
     setEntryPosition(0);
+    setChoreoPart("n1");
     setView("entry");
   };
   return (
-    <div className={`tablet-app ${run}`}>
+    <div
+      className={`tablet-app ${state.info.mode === "choreo" ? (choreoPart === "n1" ? "run1" : "run2") : run}`}
+    >
       <ConnectionBanner />
       <TabletHeader onList={goList} />
       {view === "list" || !passage ? (
         <PassageList run={run} setRun={setRun} openPassage={openPassage} />
       ) : view === "summary" ? (
-        <JudgeSummary
-          passage={passage}
-          onBack={() => setView("entry")}
-          onEdit={(position) => {
-            setEntryPosition(position);
-            setView("entry");
-          }}
-        />
+        state.info.mode === "choreo" ? (
+          <ChoreoSummary
+            passage={passage}
+            onBack={() => setView("entry")}
+            onEditArtistic={() => {
+              setChoreoPart("n2");
+              setView("entry");
+            }}
+            onEditPhrase={(position) => {
+              setChoreoPart("n1");
+              setEntryPosition(position);
+              setView("entry");
+            }}
+          />
+        ) : (
+          <JudgeSummary
+            passage={passage}
+            onBack={() => setView("entry")}
+            onEdit={(position) => {
+              setEntryPosition(position);
+              setView("entry");
+            }}
+          />
+        )
+      ) : state.info.mode === "choreo" ? (
+        choreoPart === "n1" ? (
+          <ChoreoPhraseEntry
+            initialPhraseIndex={entryPosition}
+            passage={passage}
+            onArtistic={() => setChoreoPart("n2")}
+            onPhraseChange={setEntryPosition}
+          />
+        ) : (
+          <ChoreoArtisticEntry
+            passage={passage}
+            onPhrases={() => setChoreoPart("n1")}
+            onSummary={() => setView("summary")}
+          />
+        )
       ) : passage.run === "run1" ? (
         <RunOneEntry
           initialPosition={entryPosition}
@@ -435,6 +491,8 @@ function JudgeApp(): React.JSX.Element {
           onSummary={() => setView("summary")}
         />
       )}
+      {state.info.mode === "choreo" &&
+        !(view === "entry" && passage?.status === "running") && <VoteModal />}
     </div>
   );
 }
@@ -476,19 +534,28 @@ function PassageList({
         const delta =
           (event.changedTouches[0]?.clientX ?? touchStart.current) -
           touchStart.current;
-        if (Math.abs(delta) > 60) setRun(delta < 0 ? "run2" : "run1");
+        if (Math.abs(delta) > 60 && state.info.mode === "kata")
+          setRun(delta < 0 ? "run2" : "run1");
         touchStart.current = null;
       }}
     >
-      <div className="run-switch" role="tablist">
-        <button aria-selected={run === "run1"} onClick={() => setRun("run1")}>
-          1er passage
-        </button>
-        <button aria-selected={run === "run2"} onClick={() => setRun("run2")}>
-          2e passage
-        </button>
-      </div>
-      <h1>{run === "run1" ? "Note technique" : "Note d’engagement"}</h1>
+      {state.info.mode === "kata" && (
+        <div className="run-switch" role="tablist">
+          <button aria-selected={run === "run1"} onClick={() => setRun("run1")}>
+            1er passage
+          </button>
+          <button aria-selected={run === "run2"} onClick={() => setRun("run2")}>
+            2e passage
+          </button>
+        </div>
+      )}
+      <h1>
+        {state.info.mode === "choreo"
+          ? "Combat chorégraphié"
+          : run === "run1"
+            ? "Note technique"
+            : "Note d’engagement"}
+      </h1>
       {passages.length === 0 ? (
         <div className="empty-tablet">
           <h2>La compétition n’a pas encore de participants</h2>
@@ -521,40 +588,57 @@ function PassageList({
                 >
                   <span className="passage-order">{passage.order + 1}</span>
                   <strong>{entityName(state, passage.entityId)}</strong>
-                  <span className="passage-own-scores">
-                    <small>
-                      Technique{" "}
-                      {technicalSheet.deductions.length +
-                        technicalSheet.missedPasses.length >
-                        0 || technicalSheet.status === "validated"
-                        ? technicalTotal(state, technicalSheet).toLocaleString(
-                            "fr-FR",
-                            { maximumFractionDigits: 3 },
-                          )
-                        : "—"}
-                    </small>
-                    <small>
-                      Engagement{" "}
-                      {engagementSheet.engagement.length +
-                        engagementSheet.connections.length >
-                        0 || engagementSheet.status === "validated"
-                        ? engagementTotal(
-                            state,
-                            engagementSheet,
-                            passage.entityId,
-                          ).toLocaleString("fr-FR", {
-                            maximumFractionDigits: 3,
-                          })
-                        : "—"}
-                    </small>
-                    <em>
-                      {sheet.status === "validated"
-                        ? "Validée"
-                        : sheet.deductions.length + sheet.engagement.length > 0
-                          ? "Brouillon"
+                  {state.info.mode === "kata" ? (
+                    <span className="passage-own-scores">
+                      <small>
+                        Technique{" "}
+                        {technicalSheet.deductions.length +
+                          technicalSheet.missedPasses.length >
+                          0 || technicalSheet.status === "validated"
+                          ? technicalTotal(
+                              state,
+                              technicalSheet,
+                            ).toLocaleString("fr-FR", {
+                              maximumFractionDigits: 3,
+                            })
                           : "—"}
-                    </em>
-                  </span>
+                      </small>
+                      <small>
+                        Engagement{" "}
+                        {engagementSheet.engagement.length +
+                          engagementSheet.connections.length >
+                          0 || engagementSheet.status === "validated"
+                          ? engagementTotal(
+                              state,
+                              engagementSheet,
+                              passage.entityId,
+                            ).toLocaleString("fr-FR", {
+                              maximumFractionDigits: 3,
+                            })
+                          : "—"}
+                      </small>
+                      <em>
+                        {sheet.status === "validated"
+                          ? "Validée"
+                          : sheet.deductions.length + sheet.engagement.length >
+                              0
+                            ? "Brouillon"
+                            : "—"}
+                      </em>
+                    </span>
+                  ) : (
+                    <span className="passage-own-scores">
+                      <small>Note technique + artistique</small>
+                      <em>
+                        {sheet.status === "validated"
+                          ? "Validée"
+                          : sheet.phraseScores.length + sheet.artistic.length >
+                              0
+                            ? "Brouillon"
+                            : "—"}
+                      </em>
+                    </span>
+                  )}
                   {isCurrent && (
                     <span
                       className="current-dot"
@@ -580,6 +664,456 @@ function PassageList({
         </p>
       )}
     </main>
+  );
+}
+
+function ChoreoPhraseEntry({
+  initialPhraseIndex,
+  onArtistic,
+  onPhraseChange,
+  passage,
+}: {
+  initialPhraseIndex: number;
+  onArtistic: () => void;
+  onPhraseChange: (index: number) => void;
+  passage: Passage;
+}): React.JSX.Element {
+  const state = useTabletConnection(({ state }) => state)!;
+  const outbox = useTabletConnection(({ outbox }) => outbox);
+  const slotId = useTabletConnection(({ slotId }) => slotId)!;
+  const send = useTabletConnection(({ send }) => send);
+  const [confirmMissed, setConfirmMissed] = useState(false);
+  const project = state.choreoProjects[passage.entityId];
+  const component = state.rulesProfile?.components.find(
+    (candidate) => candidate.kind === "perUnitGrid",
+  );
+  const currentIndex =
+    state.conduct.currentPhraseIndex ??
+    Math.max(0, (project?.phrases.length ?? 1) - 1);
+  const [phraseIndex, setPhraseIndexState] = useState(
+    Math.min(initialPhraseIndex, currentIndex),
+  );
+  const setPhraseIndex = (index: number): void => {
+    setPhraseIndexState(index);
+    onPhraseChange(index);
+  };
+  const phrase = project?.phrases[phraseIndex];
+  const sheet = effectiveSheet(state, slotId, passage.id, outbox);
+  if (
+    !project ||
+    !phrase ||
+    component?.kind !== "perUnitGrid" ||
+    state.rulesProfile?.units.kind !== "declaredPhrases"
+  )
+    return <main className="tablet-content">Règlement incomplet.</main>;
+  const phraseClass = state.rulesProfile.units.classes.find(
+    ({ id }) => id === phrase.classification,
+  );
+  const missed = sheet.missedPhrases.includes(phraseIndex);
+  const missingPhrases = project.phrases.filter(
+    (candidate) =>
+      !sheet.missedPhrases.includes(candidate.index) &&
+      component.criteria.some(
+        (criterion) =>
+          !sheet.phraseScores.some(
+            (entry) =>
+              entry.phraseIndex === candidate.index &&
+              entry.criterionId === criterion.id,
+          ),
+      ),
+  ).length;
+  const openVote = state.votes.find(({ status }) => status === "open");
+  return (
+    <main className="tablet-content choreo-entry">
+      <div className="entry-heading">
+        <div>
+          <h1>{entityName(state, passage.entityId)}</h1>
+          <p>
+            Phrase {phraseIndex + 1} / {project.phrases.length}
+          </p>
+        </div>
+        <strong className="phrase-class">
+          {phraseClass?.label ?? phrase.classification} · ×
+          {phraseClass?.weight.toLocaleString("fr-FR")}
+        </strong>
+      </div>
+      <div className="choreo-status-row">
+        <span>
+          {missingPhrases} phrase{missingPhrases > 1 ? "s" : ""} sans note
+        </span>
+        {phraseIndex < currentIndex && (
+          <strong>Phrase {currentIndex + 1} en cours</strong>
+        )}
+        {openVote && <strong>Vote en cours</strong>}
+      </div>
+      <div className="choreo-scales">
+        {component.criteria.map((criterion) => {
+          const selected = sheet.phraseScores.find(
+            (entry) =>
+              entry.phraseIndex === phraseIndex &&
+              entry.criterionId === criterion.id,
+          )?.value;
+          const levels =
+            criterion.input.kind === "levels" ? criterion.input.levels : [];
+          return (
+            <section className="choreo-scale" key={criterion.id}>
+              <div>
+                <strong>{criterion.label.split(" (")[0]}</strong>
+                <span>/ {criterion.max}</span>
+              </div>
+              <div>
+                {levels.map((level) => (
+                  <button
+                    aria-label={`${criterion.label.split(" (")[0]} ${level.label} ${level.value}`}
+                    aria-pressed={selected === level.value}
+                    disabled={missed || sheet.status === "validated"}
+                    key={level.value}
+                    onClick={() =>
+                      void send({
+                        kind: "SET_PHRASE_SCORE",
+                        passageId: passage.id,
+                        phraseIndex,
+                        criterionId: criterion.id,
+                        value: level.value,
+                      })
+                    }
+                  >
+                    <small>{level.label}</small>
+                    <strong>{level.value}</strong>
+                  </button>
+                ))}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+      <button
+        className={`tablet-button missed-phrase ${missed ? "is-missed" : ""}`}
+        disabled={sheet.status === "validated"}
+        onClick={() => {
+          if (missed) {
+            void send({
+              kind: "UNMARK_PHRASE_MISSED",
+              passageId: passage.id,
+              phraseIndex,
+            });
+          } else if (confirmMissed) {
+            setConfirmMissed(false);
+            void send({
+              kind: "MARK_PHRASE_MISSED",
+              passageId: passage.id,
+              phraseIndex,
+            });
+          } else {
+            setConfirmMissed(true);
+            window.setTimeout(() => setConfirmMissed(false), 3_000);
+          }
+        }}
+      >
+        {missed
+          ? "Phrase non réalisée — annuler"
+          : confirmMissed
+            ? "Confirmer : phrase non réalisée"
+            : "Phrase non réalisée = 0"}
+      </button>
+      <div className="entry-navigation">
+        <button
+          disabled={phraseIndex === 0}
+          onClick={() => setPhraseIndex(phraseIndex - 1)}
+        >
+          ‹ Phrase précédente
+        </button>
+        <button
+          disabled={
+            phraseIndex >= project.phrases.length - 1 ||
+            (passage.status === "running" && phraseIndex >= currentIndex)
+          }
+          onClick={() => setPhraseIndex(phraseIndex + 1)}
+        >
+          Phrase suivante ›
+        </button>
+      </div>
+      {passage.status === "done" && (
+        <button className="tablet-button primary full" onClick={onArtistic}>
+          Note artistique
+        </button>
+      )}
+    </main>
+  );
+}
+
+function ChoreoArtisticEntry({
+  onPhrases,
+  onSummary,
+  passage,
+}: {
+  onPhrases: () => void;
+  onSummary: () => void;
+  passage: Passage;
+}): React.JSX.Element {
+  const state = useTabletConnection(({ state }) => state)!;
+  const outbox = useTabletConnection(({ outbox }) => outbox);
+  const slotId = useTabletConnection(({ slotId }) => slotId)!;
+  const send = useTabletConnection(({ send }) => send);
+  const sheet = effectiveSheet(state, slotId, passage.id, outbox);
+  const component = state.rulesProfile?.components.find(
+    (candidate) =>
+      candidate.kind === "additiveGrid" && candidate.per === "performance",
+  );
+  if (component?.kind !== "additiveGrid")
+    return <main className="tablet-content">Règlement incomplet.</main>;
+  const total = sheet.artistic.reduce((sum, { value }) => sum + value, 0);
+  return (
+    <main className="tablet-content choreo-artistic">
+      <div className="entry-heading">
+        <div>
+          <h1>{entityName(state, passage.entityId)}</h1>
+          <p>Note artistique</p>
+        </div>
+        <strong>N2 {total.toLocaleString("fr-FR")} / 10</strong>
+      </div>
+      <div className="artistic-scales">
+        {component.criteria.map((criterion) => {
+          const selected = sheet.artistic.find(
+            ({ criterionId }) => criterionId === criterion.id,
+          )?.value;
+          const minimum =
+            criterion.input.kind === "levels" ? 0 : criterion.input.min;
+          const step =
+            criterion.input.kind === "step" ? criterion.input.stepValue : 1;
+          const values = Array.from(
+            { length: Math.round((criterion.max - minimum) / step) + 1 },
+            (_, index) => minimum + index * step,
+          );
+          return (
+            <section className="artistic-scale" key={criterion.id}>
+              <strong>{criterion.label}</strong>
+              <div>
+                {values.map((value) => (
+                  <button
+                    aria-pressed={selected === value}
+                    disabled={sheet.status === "validated"}
+                    key={value}
+                    onClick={() =>
+                      void send({
+                        kind: "SET_ARTISTIC_SCORE",
+                        passageId: passage.id,
+                        criterionId: criterion.id,
+                        value,
+                      })
+                    }
+                  >
+                    {value.toLocaleString("fr-FR")}
+                  </button>
+                ))}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+      <div className="entry-navigation">
+        <button onClick={onPhrases}>‹ Notes techniques</button>
+        <button className="primary-inline" onClick={onSummary}>
+          Récapitulatif
+        </button>
+      </div>
+    </main>
+  );
+}
+
+function choreoMissingReason(
+  state: CompetitionState,
+  passage: Passage,
+  sheet: Scoresheet,
+): string | null {
+  const project = state.choreoProjects[passage.entityId];
+  const technical = state.rulesProfile?.components.find(
+    (candidate) => candidate.kind === "perUnitGrid",
+  );
+  const artistic = state.rulesProfile?.components.find(
+    (candidate) =>
+      candidate.kind === "additiveGrid" && candidate.per === "performance",
+  );
+  if (
+    !project ||
+    technical?.kind !== "perUnitGrid" ||
+    artistic?.kind !== "additiveGrid"
+  )
+    return "Règlement incomplet";
+  const missingPhrases = project.phrases.filter(
+    (phrase) =>
+      !sheet.missedPhrases.includes(phrase.index) &&
+      technical.criteria.some(
+        (criterion) =>
+          !sheet.phraseScores.some(
+            (entry) =>
+              entry.phraseIndex === phrase.index &&
+              entry.criterionId === criterion.id,
+          ),
+      ),
+  ).length;
+  if (missingPhrases)
+    return `${missingPhrases} phrase${missingPhrases > 1 ? "s" : ""} sans note`;
+  const missingArtistic = artistic.criteria.filter(
+    (criterion) =>
+      !sheet.artistic.some(({ criterionId }) => criterionId === criterion.id),
+  ).length;
+  if (missingArtistic)
+    return `${missingArtistic} critère${missingArtistic > 1 ? "s" : ""} artistique${missingArtistic > 1 ? "s" : ""} non renseigné${missingArtistic > 1 ? "s" : ""}`;
+  return passage.status === "done" ? null : "Le passage n’est pas terminé";
+}
+
+function ChoreoSummary({
+  onBack,
+  onEditArtistic,
+  onEditPhrase,
+  passage,
+}: {
+  onBack: () => void;
+  onEditArtistic: () => void;
+  onEditPhrase: (index: number) => void;
+  passage: Passage;
+}): React.JSX.Element {
+  const state = useTabletConnection(({ state }) => state)!;
+  const slotId = useTabletConnection(({ slotId }) => slotId)!;
+  const outbox = useTabletConnection(({ outbox }) => outbox);
+  const send = useTabletConnection(({ send }) => send);
+  const sheet = effectiveSheet(state, slotId, passage.id, outbox);
+  const reason = choreoMissingReason(state, passage, sheet);
+  const project = state.choreoProjects[passage.entityId]!;
+  const technical = state.rulesProfile?.components.find(
+    (candidate) => candidate.kind === "perUnitGrid",
+  );
+  const artisticTotal = sheet.artistic.reduce(
+    (sum, { value }) => sum + value,
+    0,
+  );
+  return (
+    <main className="tablet-content summary">
+      <h1>Récapitulatif</h1>
+      <h2>{entityName(state, passage.entityId)} · Chorégraphie</h2>
+      <div className="summary-table">
+        {project.phrases.map((phrase) => {
+          const values = sheet.phraseScores.filter(
+            ({ phraseIndex }) => phraseIndex === phrase.index,
+          );
+          const missing =
+            !sheet.missedPhrases.includes(phrase.index) &&
+            technical?.kind === "perUnitGrid" &&
+            values.length < technical.criteria.length;
+          return (
+            <button
+              className={missing ? "has-missing" : ""}
+              key={phrase.index}
+              onClick={() => onEditPhrase(phrase.index)}
+            >
+              <strong>Phrase {phrase.index + 1}</strong>
+              <span>
+                {sheet.missedPhrases.includes(phrase.index)
+                  ? "Non réalisée · 0"
+                  : missing
+                    ? "Valeurs manquantes"
+                    : values
+                        .reduce((sum, { value }) => sum + value, 0)
+                        .toLocaleString("fr-FR")}
+              </span>
+            </button>
+          );
+        })}
+        <button onClick={onEditArtistic}>
+          <strong>Note artistique</strong>
+          <span>
+            {sheet.artistic.length}/5 critères ·{" "}
+            {artisticTotal.toLocaleString("fr-FR")} / 10
+          </span>
+        </button>
+      </div>
+      {sheet.status === "validated" ? (
+        <div className="validated-banner">
+          Notes validées — adressez-vous à la table pour toute correction.
+        </div>
+      ) : (
+        <>
+          <button
+            className="tablet-button primary full"
+            disabled={reason !== null}
+            onClick={() =>
+              void send({ kind: "VALIDATE_SCORESHEET", passageId: passage.id })
+            }
+          >
+            Valider mes notes
+          </button>
+          {reason && <p className="button-reason">{reason}</p>}
+        </>
+      )}
+      <button className="tablet-button" onClick={onBack}>
+        Corriger mes saisies
+      </button>
+    </main>
+  );
+}
+
+function VoteModal(): React.JSX.Element {
+  const state = useTabletConnection(({ state }) => state)!;
+  const slotId = useTabletConnection(({ slotId }) => slotId)!;
+  const send = useTabletConnection(({ send }) => send);
+  const vote = state.votes.find(
+    ({ status, electorate }) =>
+      status === "open" && electorate.includes(slotId),
+  );
+  if (!vote) return <></>;
+  const selected = vote.ballots[slotId];
+  const label =
+    vote.subject.kind === "greenCard"
+      ? "Carton vert : +0,5 — prise de risque"
+      : (() => {
+          const proposalId =
+            vote.subject.kind === "penalty" ? vote.subject.proposalId : "";
+          const proposal = state.penalties.find(({ id }) => id === proposalId);
+          return (
+            proposal?.customLabel ??
+            state.rulesProfile?.cards.find(
+              ({ id }) => id === proposal?.reasonCode,
+            )?.label ??
+            "Proposition de pénalité"
+          );
+        })();
+  return (
+    <div className="modal-backdrop vote-backdrop">
+      <section className="vote-modal" role="dialog" aria-modal="true">
+        <p className="eyebrow">Vote du jury</p>
+        <h2>{label}</h2>
+        <p>
+          {Object.keys(vote.ballots).length}/{vote.electorate.length} ont voté
+        </p>
+        <div className="vote-choices">
+          {(
+            [
+              ["for", "Pour"],
+              ["against", "Contre"],
+              ["abstain", "S’abstenir"],
+            ] as const
+          ).map(([choice, text]) => (
+            <button
+              aria-pressed={selected === choice}
+              className="tablet-button"
+              key={choice}
+              onClick={() =>
+                void send({ kind: "CAST_VOTE", voteId: vote.id, choice })
+              }
+            >
+              {text}
+            </button>
+          ))}
+        </div>
+        <small>L’abstention compte contre l’adoption.</small>
+        {selected && (
+          <strong>
+            Vote transmis — vous pouvez le modifier tant que le vote est ouvert
+          </strong>
+        )}
+      </section>
+    </div>
   );
 }
 
@@ -1325,6 +1859,7 @@ function PresidentApp(): React.JSX.Element {
             + Ajouter un carton
           </button>
         </div>
+        {state.info.mode === "choreo" && <PresidentVotePanel state={state} />}
         {queue.length === 0 ? (
           <div className="empty-tablet">
             <h2>Aucun carton en attente</h2>
@@ -1342,10 +1877,20 @@ function PresidentApp(): React.JSX.Element {
                   : state.rulesProfile?.fixedPenalties.find(
                       ({ id }) => id === proposal.penaltyId,
                     );
+              const greenBonus =
+                proposal.card === "green"
+                  ? state.rulesProfile?.bonuses.find(
+                      ({ id }) => id === "greenCard",
+                    )
+                  : undefined;
               const label =
-                proposal.customLabel ?? definition?.label ?? "Sanction";
+                proposal.customLabel ??
+                definition?.label ??
+                greenBonus?.label ??
+                "Sanction";
               const value =
                 proposal.customValue ??
+                greenBonus?.value ??
                 (definition &&
                 "effect" in definition &&
                 definition.effect.kind === "points"
@@ -1353,6 +1898,12 @@ function PresidentApp(): React.JSX.Element {
                   : definition && "value" in definition
                     ? definition.value
                     : null);
+              const requiresVote = proposalRequiresVote(state, proposal);
+              const relatedVote = state.votes.find(
+                ({ subject }) =>
+                  subject.kind === "penalty" &&
+                  subject.proposalId === proposal.id,
+              );
               return (
                 <article
                   className={`proposal-card ${proposal.card ?? "penalty"}`}
@@ -1376,39 +1927,64 @@ function PresidentApp(): React.JSX.Element {
                     </strong>
                   </div>
                   <div className="proposal-actions">
-                    <button
-                      className="tablet-button"
-                      disabled={pendingIds.has(proposal.id)}
-                      onClick={() =>
-                        void send({
-                          kind: "RESOLVE_PROPOSAL",
-                          proposalId: proposal.id,
-                          decision: "rejected",
-                        })
-                      }
-                    >
-                      Refuser
-                    </button>
-                    <button
-                      className="tablet-button primary"
-                      disabled={pendingIds.has(proposal.id)}
-                      onClick={() => {
-                        if (
-                          proposal.card === "black" &&
-                          !window.confirm(
-                            "Le carton noir élimine ce pratiquant. Confirmer ?",
-                          )
-                        )
-                          return;
-                        void send({
-                          kind: "RESOLVE_PROPOSAL",
-                          proposalId: proposal.id,
-                          decision: "validated",
-                        });
-                      }}
-                    >
-                      {proposal.card === "black" ? "Éliminer" : "Valider"}
-                    </button>
+                    {proposal.status === "proposed" && requiresVote ? (
+                      <button
+                        className="tablet-button primary"
+                        disabled={
+                          relatedVote?.status === "open" ||
+                          state.votes.some(({ status }) => status === "open")
+                        }
+                        onClick={() =>
+                          void send({
+                            kind: "OPEN_VOTE",
+                            subject: {
+                              kind: "penalty",
+                              proposalId: proposal.id,
+                            },
+                          })
+                        }
+                      >
+                        {relatedVote?.status === "open"
+                          ? "Vote en cours"
+                          : "Soumettre au vote"}
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          className="tablet-button"
+                          disabled={pendingIds.has(proposal.id)}
+                          onClick={() =>
+                            void send({
+                              kind: "RESOLVE_PROPOSAL",
+                              proposalId: proposal.id,
+                              decision: "rejected",
+                            })
+                          }
+                        >
+                          Refuser
+                        </button>
+                        <button
+                          className="tablet-button primary"
+                          disabled={pendingIds.has(proposal.id)}
+                          onClick={() => {
+                            if (
+                              proposal.card === "black" &&
+                              !window.confirm(
+                                "Le carton noir élimine ce pratiquant. Confirmer ?",
+                              )
+                            )
+                              return;
+                            void send({
+                              kind: "RESOLVE_PROPOSAL",
+                              proposalId: proposal.id,
+                              decision: "validated",
+                            });
+                          }}
+                        >
+                          {proposal.card === "black" ? "Éliminer" : "Valider"}
+                        </button>
+                      </>
+                    )}
                   </div>
                 </article>
               );
@@ -1420,6 +1996,105 @@ function PresidentApp(): React.JSX.Element {
         )}
       </main>
     </div>
+  );
+}
+
+function proposalRequiresVote(
+  state: CompetitionState,
+  proposal: CompetitionState["penalties"][number],
+): boolean {
+  const profile = state.rulesProfile;
+  if (!profile) return false;
+  if (proposal.kind === "fixed-penalty") {
+    const definition = profile.fixedPenalties.find(
+      ({ id }) => id === proposal.penaltyId,
+    );
+    return (
+      definition?.requiresVote === true &&
+      profile.vote.votedEvents.includes("fixedPenalties")
+    );
+  }
+  if (proposal.reasonCode === "greenCard")
+    return profile.vote.votedEvents.includes("bonuses");
+  const definition = profile.cards.find(({ id }) => id === proposal.reasonCode);
+  return definition
+    ? definition.requiresVote &&
+        profile.vote.votedEvents.includes("cards") &&
+        !profile.vote.exemptCardIds.includes(definition.id)
+    : profile.vote.votedEvents.includes("cards");
+}
+
+function PresidentVotePanel({
+  state,
+}: {
+  state: CompetitionState;
+}): React.JSX.Element {
+  const send = useTabletConnection(({ send }) => send);
+  const active = state.votes.find(({ status }) => status === "open");
+  const current =
+    state.passages.find(({ id }) => id === state.conduct.currentPassageId) ??
+    [...state.passages].reverse().find(({ status }) => status === "done");
+  if (!active)
+    return (
+      <section className="president-vote-panel">
+        <h2>Vote du jury</h2>
+        <button
+          className="tablet-button green"
+          disabled={!current}
+          onClick={() =>
+            current &&
+            void send({
+              kind: "OPEN_VOTE",
+              subject: { kind: "greenCard", passageId: current.id },
+            })
+          }
+        >
+          Proposer un carton vert
+        </button>
+      </section>
+    );
+  const choices = Object.values(active.ballots);
+  const offline = active.electorate.filter(
+    (slotId) => !state.slots.find((slot) => slot.slotId === slotId)?.connected,
+  );
+  return (
+    <section className="president-vote-panel active">
+      <p className="eyebrow">Vote en cours</p>
+      <h2>
+        {active.subject.kind === "greenCard"
+          ? "Carton vert"
+          : "Proposition de pénalité"}
+      </h2>
+      <strong>
+        {choices.length}/{active.electorate.length} exprimés —{" "}
+        {choices.filter((choice) => choice === "for").length} pour ·{" "}
+        {choices.filter((choice) => choice === "against").length} contre ·{" "}
+        {choices.filter((choice) => choice === "abstain").length} abstention
+      </strong>
+      {offline.map((slotId) => (
+        <p className="offline-voter" key={slotId}>
+          Juge {slotId.split("-")[1]} hors ligne — son silence compte contre
+          l’adoption
+        </p>
+      ))}
+      <p>Sans majorité stricte du jury, la proposition est rejetée.</p>
+      <div className="proposal-actions">
+        <button
+          className="tablet-button"
+          onClick={() =>
+            void send({ kind: "CLOSE_VOTE", voteId: active.id, cancel: true })
+          }
+        >
+          Annuler le vote
+        </button>
+        <button
+          className="tablet-button primary"
+          onClick={() => void send({ kind: "CLOSE_VOTE", voteId: active.id })}
+        >
+          Clore le vote
+        </button>
+      </div>
+    </section>
   );
 }
 

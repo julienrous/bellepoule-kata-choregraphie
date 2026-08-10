@@ -1,6 +1,7 @@
 import {
   computeCompetitorResult,
   computeRanking,
+  type ChoreoJudgeSheet,
   type CompetitorResult,
   type CompetitorStatus,
   type KataJudgeSheet,
@@ -32,18 +33,63 @@ function penaltyEvents(
 ): PenaltyEvent[] {
   return state.penalties
     .filter((entry) => entry.entityId === entityId)
-    .map((entry) => ({
-      id: entry.id,
-      defId: entry.penaltyId ?? entry.reasonCode ?? "custom",
-      customLabel: entry.customLabel,
-      customValue: entry.customValue,
-      customColor:
-        entry.customLabel && entry.card !== "green" ? entry.card : null,
-      measure: null,
-      count: entry.count,
-      vote: null,
-      validatedByPresident: entry.status === "validated",
-    }));
+    .map((entry) => {
+      const vote = state.votes.find(({ subject }) =>
+        subject.kind === "penalty"
+          ? subject.proposalId === entry.id
+          : entry.reasonCode === "greenCard" &&
+            subject.passageId === entry.passageId,
+      );
+      const choices = Object.values(vote?.ballots ?? {});
+      return {
+        id: entry.id,
+        defId: entry.penaltyId ?? entry.reasonCode ?? "custom",
+        customLabel: entry.customLabel,
+        customValue: entry.customValue,
+        customColor:
+          entry.customLabel && entry.card !== "green" ? entry.card : null,
+        measure: null,
+        count: entry.count,
+        vote: vote
+          ? {
+              yes: choices.filter((choice) => choice === "for").length,
+              no: choices.filter((choice) => choice === "against").length,
+            }
+          : null,
+        eligibleVoterCount: vote?.electorate.length ?? null,
+        validatedByPresident: entry.status === "validated",
+      };
+    });
+}
+
+function choreoSheet(
+  state: CompetitionState,
+  entityId: string,
+  slot: number,
+): ChoreoJudgeSheet | null {
+  const source = state.scoresheets.find(
+    ({ judgeSlotId, passageId }) =>
+      judgeSlotId === `judge-${slot}` && passageId === `p-run1-${entityId}`,
+  );
+  if (!source || source.status !== "validated") return null;
+  const project = state.choreoProjects[entityId];
+  if (!project) return null;
+  return {
+    judgeSlot: slot,
+    validated: true,
+    n1: project.phrases.map((phrase) => ({
+      phraseIndex: phrase.index + 1,
+      missed: source.missedPhrases.includes(phrase.index),
+      values: Object.fromEntries(
+        source.phraseScores
+          .filter(({ phraseIndex }) => phraseIndex === phrase.index)
+          .map(({ criterionId, value }) => [criterionId, value]),
+      ),
+    })),
+    n2: Object.fromEntries(
+      source.artistic.map(({ criterionId, value }) => [criterionId, value]),
+    ),
+  };
 }
 
 function kataSheet(
@@ -168,10 +214,10 @@ export function computeCompetitionResults(
         result: emptyResult(statusForEngine(entity.status)),
       };
     }
-    if (state.info.mode !== "kata")
-      return { entityId: entity.id, complete: false, result: null };
     const sheets = Array.from({ length: state.info.judgesCount }, (_, index) =>
-      kataSheet(state, entity.id, index + 1),
+      state.info.mode === "kata"
+        ? kataSheet(state, entity.id, index + 1)
+        : choreoSheet(state, entity.id, index + 1),
     );
     if (sheets.some((sheet) => sheet === null))
       return { entityId: entity.id, complete: false, result: null };
@@ -180,10 +226,44 @@ export function computeCompetitionResults(
         profile,
         category,
         state.info.level,
-        sheets as KataJudgeSheet[],
+        sheets as KataJudgeSheet[] | ChoreoJudgeSheet[],
         penaltyEvents(state, entity.id),
-        null,
-        { expectedJurySize: state.info.judgesCount },
+        state.info.mode === "choreo"
+          ? {
+              runId: "performance",
+              performanceSeconds:
+                state.passages.find(({ id }) => id === `p-run1-${entity.id}`)
+                  ?.recordedTimes.performanceMs === null ||
+                state.passages.find(({ id }) => id === `p-run1-${entity.id}`)
+                  ?.recordedTimes.performanceMs === undefined
+                  ? null
+                  : state.passages.find(
+                      ({ id }) => id === `p-run1-${entity.id}`,
+                    )!.recordedTimes.performanceMs! / 1_000,
+              oppositionSeconds:
+                state.passages.find(({ id }) => id === `p-run1-${entity.id}`)
+                  ?.recordedTimes.oppositionMs === null ||
+                state.passages.find(({ id }) => id === `p-run1-${entity.id}`)
+                  ?.recordedTimes.oppositionMs === undefined
+                  ? null
+                  : state.passages.find(
+                      ({ id }) => id === `p-run1-${entity.id}`,
+                    )!.recordedTimes.oppositionMs! / 1_000,
+            }
+          : null,
+        {
+          expectedJurySize: state.info.judgesCount,
+          ...(state.info.mode === "choreo"
+            ? {
+                declaredPhrases: state.choreoProjects[entity.id]!.phrases.map(
+                  ({ index, classification }) => ({
+                    phraseIndex: index + 1,
+                    classId: classification,
+                  }),
+                ),
+              }
+            : {}),
+        },
       );
       return { entityId: entity.id, complete: true, result };
     } catch {
