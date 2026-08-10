@@ -15,6 +15,7 @@ if (mode !== "development" && mode !== "packaged" && mode !== "release") {
 const repositoryRoot = process.cwd();
 const debugPort = 9_223;
 const startedAt = performance.now();
+const maximumReadyTimeMs = mode === "release" ? 30_000 : 15_000;
 let browser;
 let standardOutput = "";
 let standardError = "";
@@ -130,7 +131,7 @@ async function electronPageTarget(expectedPort) {
 }
 
 async function waitForDesktop() {
-  while (performance.now() - startedAt < 30_000) {
+  while (performance.now() - startedAt < maximumReadyTimeMs) {
     if (child.exitCode !== null) {
       throw new Error(
         `Le processus desktop s'est arrêté avec ${child.exitCode}.`,
@@ -146,7 +147,7 @@ async function waitForDesktop() {
     await new Promise((resolveWait) => setTimeout(resolveWait, 100));
   }
   throw new Error(
-    `Le desktop ${mode} n'a pas ouvert sa fenêtre en moins de 30 secondes.`,
+    `Le desktop ${mode} n'a pas ouvert sa fenêtre en moins de ${maximumReadyTimeMs / 1_000} secondes.`,
   );
 }
 
@@ -189,7 +190,9 @@ try {
     throw new Error("La BrowserWindow Electron est introuvable via DevTools.");
   }
 
-  page.setDefaultTimeout(5_000);
+  page.setDefaultTimeout(
+    Math.max(100, maximumReadyTimeMs - (performance.now() - startedAt)),
+  );
   const consoleErrors = [];
   page.on("console", (message) => {
     if (message.type() === "error") {
@@ -203,7 +206,6 @@ try {
   }
 
   const readyInMs = Math.round(performance.now() - startedAt);
-  const maximumReadyTimeMs = mode === "release" ? 30_000 : 15_000;
   if (readyInMs >= maximumReadyTimeMs) {
     throw new Error(`La fenêtre desktop a demandé ${readyInMs} ms.`);
   }

@@ -5,7 +5,8 @@ import {
   type ServerMessage,
   type SlotId,
 } from "@kcsl/shared";
-import type { Server as HttpServer } from "node:http";
+import type { IncomingMessage, Server as HttpServer } from "node:http";
+import type { Duplex } from "node:stream";
 import { WebSocket, WebSocketServer } from "ws";
 
 import { CommandError } from "./store.js";
@@ -52,8 +53,20 @@ export function attachWebSocketServer(
   httpServer: HttpServer,
   store: ApplicationStore,
 ): { close: () => Promise<void>; connectedClients: () => number } {
-  const server = new WebSocketServer({ server: httpServer, path: "/ws" });
+  const server = new WebSocketServer({ noServer: true });
   const contexts = new Map<WebSocket, ConnectionContext>();
+  const upgradeListener = (
+    request: IncomingMessage,
+    socket: Duplex,
+    head: Buffer,
+  ): void => {
+    const pathname = new URL(request.url ?? "/", "http://localhost").pathname;
+    if (pathname !== "/ws") return;
+    server.handleUpgrade(request, socket, head, (webSocket) => {
+      server.emit("connection", webSocket, request);
+    });
+  };
+  httpServer.on("upgrade", upgradeListener);
 
   const broadcast = (): void => {
     const message: ServerMessage = store.state
@@ -326,6 +339,7 @@ export function attachWebSocketServer(
     connectedClients: () => server.clients.size,
     close: async () => {
       clearInterval(heartbeat);
+      httpServer.off("upgrade", upgradeListener);
       for (const socket of server.clients) socket.close();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
