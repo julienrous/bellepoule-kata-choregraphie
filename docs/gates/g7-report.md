@@ -29,6 +29,13 @@ Les six scénarios G7 couvrent le QR et les slots, l’aide réseau en échec si
 clavier, `prefers-reduced-motion`, les tailles tactiles, ainsi qu’un crash réel du serveur
 avec saisie hors ligne puis rejeu de l’outbox après relance.
 
+### CI multiplateforme
+
+Le run [CI 31392060463](https://github.com/julienrous/bellepoule-kata-choregraphie/actions/runs/31392060463)
+est vert sur `ubuntu-latest` et `windows-latest`. Sur les deux systèmes, il valide le
+smoke de développement, le gate complet, le build unpacked, le smoke de l’application
+packagée et le scan d’absence de modules natifs.
+
 ### Packaging Windows local
 
 Commande :
@@ -53,14 +60,17 @@ L’installateur NSIS est `perMachine` et élevé afin de poser la règle pare-f
 
 ### Packaging Linux
 
-La configuration produit un AppImage x64 et un `.deb` x64 dans le job Ubuntu de
-`.github/workflows/release.yml`, contrôle une taille supérieure à 50 Mio, scanne
-`app.asar`, puis démarre l’AppImage sous `xvfb-run` et attend `/api/health` moins de 30 s.
+Le CI de branche a construit, démarré et scanné `linux-unpacked` sur Ubuntu. La
+configuration de release produit en plus un AppImage x64 et un `.deb` x64 dans le job
+Ubuntu de `.github/workflows/release.yml`, contrôle une taille supérieure à 50 Mio,
+scanne `app.asar`, puis démarre l’AppImage sous `xvfb-run` et attend `/api/health` moins
+de 30 s.
 
 La tentative locale depuis Windows a construit `linux-unpacked`, dont le scan natif est
-vert, puis AppImage s’est arrêté sur `EPERM` lors d’un lien symbolique Linux. La preuve
-AppImage/deb doit donc venir du runner Ubuntu de la CI ; son résultat est ajouté ci-dessous
-après exécution.
+vert, puis AppImage s’est arrêté sur `EPERM` lors d’un lien symbolique Linux. Le workflow
+de release n’est pas encore déclenchable manuellement depuis cette branche, car GitHub
+exige que le fichier `workflow_dispatch` existe d’abord sur la branche par défaut. La
+preuve des AppImage et `.deb` finaux sera donc produite après fusion ou par un tag `v*`.
 
 ### Captures
 
