@@ -3,7 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "description": "Logiciel hors ligne d'arbitrage des epreuves de kata et de combat choregraphie de sabre laser.",
-  "author": "Kata-Choregraphie-SL contributors",
+  "author": {
+    "name": "Kata-Choregraphie-SL contributors",
+    "email": "julienrous@users.noreply.github.com"
+  },
   "type": "module",
   "main": "packages/desktop/dist/main.js",
   "packageManager": "npm@10.9.8",
@@ -28,8 +31,8 @@
     "lint:eslint": "eslint . --max-warnings 0",
     "lint:format": "prettier --check .",
     "package:dir": "electron-builder --dir --config electron-builder.yml",
-    "package:linux": "npm run build:app && electron-builder --linux AppImage deb --x64 --config electron-builder.yml",
-    "package:win": "npm run build:app && electron-builder --win nsis portable --x64 --config electron-builder.yml",
+    "package:linux": "npm run build:app && electron-builder --linux AppImage deb --x64 --config electron-builder.yml --publish never",
+    "package:win": "npm run build:app && electron-builder --win nsis portable --x64 --config electron-builder.yml --publish never",
     "smoke:dev": "node scripts/smoke-desktop.mjs development",
     "smoke:packaged": "node scripts/smoke-desktop.mjs packaged",
     "smoke:release": "node scripts/smoke-desktop.mjs release",
