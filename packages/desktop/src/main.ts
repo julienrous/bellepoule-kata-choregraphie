@@ -39,6 +39,7 @@ function requestedFrontendMode(): FrontendMode {
 
 async function ensureServer(): Promise<RunningServer> {
   runningServer ??= await startServer({
+    dataDirectory: resolve(app.getPath("userData"), "competitions"),
     frontendDistPath: frontendDistPath(),
     frontendMode: requestedFrontendMode(),
     frontendRootPath: frontendRootPath(),

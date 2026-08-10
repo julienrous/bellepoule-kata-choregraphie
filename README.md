@@ -5,9 +5,10 @@ Kata-Choregraphie-SL est le logiciel hors ligne de la FFE destiné à l’arbitr
 table de marque héberge l’application Electron et sert les futures interfaces des juges,
 du président du jury et de l’écran public sur le réseau local de la salle.
 
-La Phase 0 fournit les fondations techniques : monorepo TypeScript strict, serveur HTTP
-local avec repli de port, page React servie par Express et coquille Electron sans
-`file://`.
+La table de marque couvre désormais la préparation et la conduite d’une compétition :
+profils de règlement, imports `.fff`/CSV, participants et équipes, ordres des deux
+passages kata, chrono autoritaire, sanctions soumises au président, corrections tracées
+et classement calculé depuis les feuilles validées.
 
 ## Prérequis
 
@@ -30,7 +31,9 @@ npm ci
 npm run dev
 ```
 
-La fenêtre Electron ouvre `http://127.0.0.1:8420/table`. Si le port 8420 est occupé, le
+La fenêtre Electron ouvre `http://127.0.0.1:8420/table`. Cliquez sur « Nouvelle
+compétition », renseignez l’épreuve, puis suivez la navigation Préparation → Conduite →
+Résultats. Si le port 8420 est occupé, le
 serveur essaie successivement les ports 8421 à 8430. Les modifications du frontend sont
 rechargées par Vite ; celles du serveur ou de la coquille redémarrent Electron.
 
@@ -48,7 +51,7 @@ Electron non installable mais lançable dans `release/` pour la plateforme coura
 
 ## Structure
 
-- `packages/shared` : types partagés et futur moteur de notation pur
-- `packages/server` : serveur Express et future autorité de compétition
+- `packages/shared` : types partagés, protocole et moteur de notation pur
+- `packages/server` : serveur Express/WebSocket, autorité et persistance de compétition
 - `packages/frontend` : application React unique pour toutes les surfaces
 - `packages/desktop` : coquille Electron minimale

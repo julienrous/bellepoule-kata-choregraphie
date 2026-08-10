@@ -13,6 +13,9 @@ export default defineConfig({
   },
   webServer: {
     command: "node packages/server/dist/standalone.js",
+    env: {
+      KCSL_DATA_DIR: "test-results/runtime-data",
+    },
     reuseExistingServer: false,
     stderr: "pipe",
     stdout: "pipe",

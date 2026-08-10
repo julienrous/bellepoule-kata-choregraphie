@@ -1,16 +1,29 @@
-import express, { type Express } from "express";
+import express, {
+  type Express,
+  type NextFunction,
+  type Request,
+  type Response,
+} from "express";
+import { randomUUID } from "node:crypto";
 import {
   createServer as createHttpServer,
   type Server as HttpServer,
 } from "node:http";
 import { networkInterfaces } from "node:os";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { rm } from "node:fs/promises";
 
 import type { ViteDevServer } from "vite";
+import type { RulesProfile } from "@kcsl/shared";
+
+import { ApplicationStore, CommandError } from "./store.js";
+import { attachWebSocketServer } from "./websocket.js";
 
 export type FrontendMode = "development" | "static" | "test";
 
 export interface StartServerOptions {
+  dataDirectory?: string;
   endPort?: number;
   frontendDistPath?: string;
   frontendMode?: FrontendMode;
@@ -25,6 +38,7 @@ export interface RunningServer {
   httpServer: HttpServer;
   origin: string;
   port: number;
+  store: ApplicationStore;
 }
 
 const DEFAULT_START_PORT = 8420;
@@ -36,6 +50,32 @@ const SURFACE_PATHS = [
   "/president",
   "/public",
 ] as const;
+
+function isLoopbackAddress(address: string | undefined): boolean {
+  return (
+    address === "127.0.0.1" ||
+    address === "::1" ||
+    address?.startsWith("::ffff:127.") === true
+  );
+}
+
+function requireLoopback(
+  request: Request,
+  response: Response,
+  next: NextFunction,
+): void {
+  if (!isLoopbackAddress(request.socket.remoteAddress)) {
+    response
+      .status(403)
+      .json({ error: "Cette action est réservée au PC de la table." });
+    return;
+  }
+  next();
+}
+
+function stringParam(value: string | string[] | undefined): string {
+  return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
+}
 
 function findLanIp(): string {
   for (const addresses of Object.values(networkInterfaces())) {
@@ -108,24 +148,151 @@ export async function startServer(
     resolve(process.cwd(), "packages/frontend/dist");
   const frontendRootPath =
     options.frontendRootPath ?? resolve(process.cwd(), "packages/frontend");
+  const ephemeralData =
+    options.dataDirectory === undefined &&
+    process.env.KCSL_DATA_DIR === undefined &&
+    frontendMode === "test";
+  const dataDirectory =
+    options.dataDirectory ??
+    process.env.KCSL_DATA_DIR ??
+    (ephemeralData
+      ? resolve(tmpdir(), `kcsl-test-${randomUUID()}`)
+      : resolve(process.cwd(), ".kcsl-data"));
 
   const app = express();
   const httpServer = createHttpServer(app);
+  const store = new ApplicationStore(dataDirectory);
+  await store.initialize();
   let selectedPort = startPort;
   let viteServer: ViteDevServer | undefined;
+  let socketServer: ReturnType<typeof attachWebSocketServer> | undefined;
 
   app.disable("x-powered-by");
+  app.use(express.json({ limit: "2mb" }));
   app.get("/", (_request, response) => response.redirect(302, "/table"));
   app.get("/api/health", (_request, response) => {
     response.status(200).json({
-      competitionLoaded: false,
-      connectedClients: 0,
+      competitionLoaded: store.state !== null,
+      connectedClients: socketServer?.connectedClients() ?? 0,
       lanIp: findLanIp(),
       ok: true,
       port: selectedPort,
-      revision: 0,
+      revision: store.state?.revision ?? 0,
     });
   });
+  app.get("/api/competitions", requireLoopback, async (_request, response) => {
+    response.status(200).json(await store.competitions());
+  });
+  app.get("/api/qr", requireLoopback, (request, response) => {
+    const lanIp = findLanIp();
+    const url = `http://${lanIp}:${selectedPort}/j?code=${store.accessCode}`;
+    if (request.query["format"] === "json") {
+      response
+        .status(200)
+        .json({ url, lanIp, port: selectedPort, accessCode: store.accessCode });
+      return;
+    }
+    response.status(501).json({
+      error: "Le rendu PNG du QR code sera livré avec l’écran d’appairage.",
+    });
+  });
+  app.get("/api/profiles", (_request, response) => {
+    response.status(200).json(
+      [...store.profiles.values()].map(({ profile }) => ({
+        id: profile.id,
+        name: profile.name,
+        mode: profile.mode,
+        season: profile.season,
+        version: profile.revision,
+        builtin: profile.builtin,
+      })),
+    );
+  });
+  app.get("/api/profiles/:id", (request, response) => {
+    const profile = store.profiles.get(request.params["id"] ?? "")?.profile;
+    if (!profile)
+      response.status(404).json({ error: "Ce profil est introuvable." });
+    else response.status(200).json(profile);
+  });
+  app.post("/api/profiles", requireLoopback, async (request, response) => {
+    try {
+      const incoming = request.body as RulesProfile;
+      const profile = {
+        ...incoming,
+        id: store.profiles.has(incoming.id) ? randomUUID() : incoming.id,
+        name: store.profiles.has(incoming.id)
+          ? `${incoming.name} (import)`
+          : incoming.name,
+        builtin: false,
+      };
+      await store.saveProfile(profile);
+      response.status(201).json({ id: profile.id });
+    } catch (error) {
+      response.status(400).json({
+        error: error instanceof Error ? error.message : "Profil invalide.",
+      });
+    }
+  });
+  app.put("/api/profiles/:id", requireLoopback, async (request, response) => {
+    const id = stringParam(request.params["id"]);
+    const existing = store.profiles.get(id)?.profile;
+    if (!existing) {
+      response.status(404).json({ error: "Ce profil est introuvable." });
+      return;
+    }
+    if (existing.builtin) {
+      response
+        .status(403)
+        .json({ error: "Dupliquez ce profil officiel avant de le modifier." });
+      return;
+    }
+    try {
+      await store.saveProfile({
+        ...(request.body as RulesProfile),
+        id,
+        builtin: false,
+      });
+      response.status(200).json({ id });
+    } catch (error) {
+      response.status(400).json({
+        error: error instanceof Error ? error.message : "Profil invalide.",
+      });
+    }
+  });
+  app.delete(
+    "/api/profiles/:id",
+    requireLoopback,
+    async (request, response) => {
+      try {
+        await store.deleteProfile(stringParam(request.params["id"]));
+        response.status(204).send();
+      } catch (error) {
+        const status =
+          error instanceof CommandError && error.code === "ROLE_FORBIDDEN"
+            ? 403
+            : 404;
+        response.status(status).json({
+          error: error instanceof Error ? error.message : "Profil introuvable.",
+        });
+      }
+    },
+  );
+  app.post(
+    "/api/profiles/:id/duplicate",
+    requireLoopback,
+    async (request, response) => {
+      try {
+        const profile = await store.duplicateProfile(
+          stringParam(request.params["id"]),
+        );
+        response.status(201).json({ id: profile.id });
+      } catch (error) {
+        response.status(404).json({
+          error: error instanceof Error ? error.message : "Profil introuvable.",
+        });
+      }
+    },
+  );
 
   if (frontendMode === "development") {
     const { createServer: createViteServer } = await import("vite");
@@ -161,15 +328,20 @@ export async function startServer(
     try {
       await listen(httpServer, candidatePort, host);
       selectedPort = candidatePort;
+      socketServer = attachWebSocketServer(httpServer, store);
       return {
         app,
         close: async () => {
+          await socketServer?.close();
           await closeHttpServer(httpServer);
           await viteServer?.close();
+          if (ephemeralData)
+            await rm(dataDirectory, { force: true, recursive: true });
         },
         httpServer,
         origin: `http://127.0.0.1:${candidatePort}`,
         port: candidatePort,
+        store,
       };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE") {
