@@ -33,6 +33,7 @@ import {
 } from "../../shared/tests/fixtures/canonical.js";
 
 const directories: string[] = [];
+const originalTimeZone = process.env.TZ;
 
 function protocolSheets(
   entityId: string,
@@ -294,6 +295,8 @@ function canonicalState(): CompetitionState {
 
 afterEach(async () => {
   delete process.env.KCSL_TEST_NOW;
+  if (originalTimeZone === undefined) delete process.env.TZ;
+  else process.env.TZ = originalTimeZone;
   await Promise.all(
     directories
       .splice(0)
@@ -303,6 +306,7 @@ afterEach(async () => {
 
 describe("phase 6 exports and public comfort", () => {
   test("exports canonical kata data in WIN, UTF8, XML, XLSX, PDF and national JSON", async () => {
+    process.env.TZ = "Europe/Paris";
     process.env.KCSL_TEST_NOW = "2026-03-14T18:30:00+01:00";
     const state = canonicalState();
     const results = computeCompetitionResults(state);
