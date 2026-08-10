@@ -1,12 +1,12 @@
 # Rapport de gate G1 — Moteur de règlement
 
-Commit : `63284843973ae0f637f02a55e09b7dd16d366683` · Date : `2026-08-10` · OS de
+Commit : `88f626a9017424533e263984279471aa2b9b3734` · Date : `2026-08-10` · OS de
 vérification : Windows 11 Professionnel 64 bits `10.0.26200` en local,
 `windows-latest` et `ubuntu-latest` dans GitHub Actions
 
 - Runtime local : Node `22.23.2`, npm `10.9.8`
-- Run de preuve : [CI 31360286585](https://github.com/julienrous/bellepoule-kata-choregraphie/actions/runs/31360286585)
-- Jobs : [Windows](https://github.com/julienrous/bellepoule-kata-choregraphie/actions/runs/31360286585/job/93367689569) — PASS ; [Linux](https://github.com/julienrous/bellepoule-kata-choregraphie/actions/runs/31360286585/job/93367689247) — PASS
+- Run de preuve : [CI 31361630390](https://github.com/julienrous/bellepoule-kata-choregraphie/actions/runs/31361630390)
+- Jobs : [Windows](https://github.com/julienrous/bellepoule-kata-choregraphie/actions/runs/31361630390/job/93371467984) — PASS ; [Linux](https://github.com/julienrous/bellepoule-kata-choregraphie/actions/runs/31361630390/job/93371467918) — PASS
 
 ## 1. Résultat du gate
 
@@ -19,7 +19,10 @@ vérification : Windows 11 Professionnel 64 bits `10.0.26200` en local,
   `No test files found, exiting with code 0`.
 - Playwright : `2 passed`.
 - Build packagé : PASS ; aucun module natif ; exécutable Windows produit.
-- Smoke packagé : PASS sur le port 8420 en 8 531 ms.
+- Smoke développement à froid : PASS sur le port 8420 en 3 782 ms localement, 4 121 ms sous
+  Linux CI et 4 970 ms sous Windows CI.
+- Smoke packagé : PASS sur le port 8420 en 5 429 ms localement, 773 ms sous Linux CI et 936 ms
+  sous Windows CI.
 - CI : gate, build de l’application unpacked et smoke packagé PASS sous Windows et Linux.
 
 ### Sortie complète de `npm run gate` en local
@@ -63,7 +66,7 @@ All matched files use Prettier code style!
 RUN v4.1.10
 Test Files  6 passed (6)
 Tests       26 passed (26)
-Duration    3.43s
+Duration    3.30s
 
 > kata-choregraphie-sl@0.1.0 test:contract
 > vitest run --config vitest.contract.config.ts --passWithNoTests
@@ -81,12 +84,12 @@ No test files found, exiting with code 0
 > vite build
 
 vite v8.2.1 building client environment for production...
-106 modules transformed.
-dist/index.html                             0.55 kB │ gzip:  0.34 kB
+17 modules transformed.
+dist/index.html                             0.55 kB │ gzip:  0.35 kB
 dist/assets/InterVariable-DpK-iCPk.woff2  133.33 kB
 dist/assets/index-C8yVgIOa.css              3.64 kB │ gzip:  1.27 kB
-dist/assets/index-Bdesyvl8.js             231.18 kB │ gzip: 70.52 kB
-built in 162ms
+dist/assets/index-M_eFM7dF.js             142.54 kB │ gzip: 46.51 kB
+built in 132ms
 
 > @kcsl/server@0.1.0 build
 > tsc -p tsconfig.build.json
@@ -97,14 +100,14 @@ built in 162ms
 vite v8.2.1 building ssr environment for production...
 157 modules transformed.
 dist/main.js  1,511.72 kB │ gzip: 357.26 kB │ map: 2,057.31 kB
-built in 134ms
+built in 140ms
 
 [WebServer] Serveur local disponible sur http://127.0.0.1:8420.
 
 Running 2 tests using 1 worker
 ok 1 e2e/g0/foundations.spec.ts › G0-FND-10 table page renders non-empty French content
 ok 2 e2e/g0/foundations.spec.ts › G0-FND-06 Electron loads the table through HTTP
-2 passed (2.6s)
+2 passed (2.5s)
 ```
 
 Les 26 tests unitaires comprennent 24 scénarios G1 rattachés aux 22 IDs stables ci-dessous
@@ -123,7 +126,7 @@ No native production dependency found.
 
 > @kcsl/frontend@0.1.0 build
 > vite build
-106 modules transformed.
+17 modules transformed.
 
 > @kcsl/server@0.1.0 build
 > tsc -p tsconfig.build.json
@@ -139,7 +142,7 @@ executablePath=release\win-unpacked\Kata-Choregraphie-SL.exe
 
 > kata-choregraphie-sl@0.1.0 smoke:packaged
 > node scripts/smoke-desktop.mjs packaged
-Desktop packaged ready on win32 at port 8420 in 8531 ms.
+Desktop packaged ready on win32 at port 8420 in 5429 ms.
 ```
 
 ### Matrice des tests G1
@@ -184,7 +187,7 @@ Depuis PowerShell, se placer d'abord dans le dépôt. L'erreur `ENOENT` obtenue 
 ```powershell
 Set-Location "C:\Users\julie\OneDrive\Divers\Sabre laser\bellepoule-kata-choregraphie"
 git fetch origin
-git checkout 63284843973ae0f637f02a55e09b7dd16d366683
+git checkout 88f626a9017424533e263984279471aa2b9b3734
 npm ci
 npm run dev
 ```
