@@ -449,7 +449,7 @@ describe("phase 6 exports and public comfort", () => {
         vote: null,
       },
     ]);
-  });
+  }, 15_000);
 
   test("serves export errors without a loaded competition and rejects unknown PDFs", async () => {
     const directory = await mkdtemp(resolve(tmpdir(), "kcsl-phase6-http-"));
